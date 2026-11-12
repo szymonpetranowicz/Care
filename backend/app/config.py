@@ -1,0 +1,42 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Cała konfiguracja przez zmienne środowiskowe (12-factor) – ułatwia późniejszą migrację do chmury."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+psycopg://care:care@127.0.0.1:5432/care"
+
+    # LLM (Ollama lokalnie; adres można podmienić na zdalny endpoint)
+    llm_enabled: bool = True
+    ollama_url: str = "http://127.0.0.1:11434"
+    llm_model: str = "qwen3:14b"
+    llm_timeout_seconds: float = 120.0
+
+    # Scraping – celowo wolno i jawnie
+    scraper_user_agent: str = "CareBot/0.1 (private hobby project; low request rate)"
+    scrape_delay_seconds: float = 4.0
+    scrape_interval_minutes: int = 60
+    scrape_max_pages_per_query: int = 3
+    scrape_queries: list[str] = [
+        "macbook uszkodzony",
+        "macbook na części",
+        "macbook zalany",
+        "macbook nie włącza się",
+        "macbook zbity ekran",
+        "imac uszkodzony",
+        "mac mini uszkodzony",
+    ]
+
+    # Ekonomia
+    hourly_rate_pln: float = 50.0
+    shipping_cost_pln: float = 25.0
+    min_profit_pln: float = 200.0  # próg "warto kupić" dla środka przedziału zysku
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

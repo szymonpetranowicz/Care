@@ -1,0 +1,180 @@
+"""Ekstrakcja regułowa – działa zawsze, bez GPU. Jest też weryfikatorem wyników LLM."""
+
+import re
+
+from app.knowledge.catalog import Catalog, load_catalog
+from app.schemas import ExtractedDevice, TriState
+from app.text import fold
+
+A_NUMBER = re.compile(r"\ba ?(1[3-9]\d{2}|2\d{3}|3\d{3})\b")
+BOARD_NUMBER = re.compile(r"\b820-?(\d{5})\b")
+CHIP = re.compile(r"\bm([1-5])(?: ?(pro|max|ultra))?\b")
+INTEL = re.compile(r"\bintel\b|\bcore ?i[3579]\b|\bi[3579][ -]\d{4}|\bi[3579]\b")
+RAM = re.compile(r"\b(\d{1,2}) ?gb (?:ram|ramu|pamieci|pamieci ram|ddr\d|unified)|\bram:? ?(\d{1,2}) ?gb")
+STORAGE = re.compile(
+    r"\b(\d{3,4}) ?gb (?:ssd|dysk|dysku|pamieci masowej)|\b(?:ssd|dysk):? ?(\d{3,4}) ?gb|\b([124]) ?tb\b"
+)
+RAM_FALLBACK = re.compile(r"\b(8|16|18|24|32|36|48|64|96|128) ?gb\b(?! ?(?:ssd|dysk|pamieci masowej))")
+SCREEN = re.compile(r"\b(13|14|15|16|21[.,]5|24|27) ?(?:cali|cala|cal|\"|''|inch)")
+YEAR = re.compile(r"\b(20(?:0[89]|1\d|2[0-6]))\b")
+
+FAMILIES = [
+    ("mac_mini", re.compile(r"\bmac ?mini\b")),
+    ("imac", re.compile(r"\bimac\b")),
+    ("macbook_air", re.compile(r"\bmacbook ?air\b|\bmba\b|\bair (13|15|m[1-5])\b")),
+    ("macbook_pro", re.compile(r"\bmacbook ?pro\b|\bmbp\b|\bpro (13|14|15|16)\b")),
+    ("macbook", re.compile(r"\bmacbook\b")),
+]
+
+PARTS = re.compile(r"\bna czesci\b|\bdawc\w*|\bczesci zamienne\b|\bna dawce\b")
+
+# Słowa w tej samej frazie bezpośrednio przed dopasowaniem, które je negują
+NEGATORS = {"nie", "bez", "nigdy", "brak", "zadnych", "zadnego", "zero"}
+CLAUSE_BREAK = re.compile(r"[.,;:!?\n()]|\b(ale|lecz|jednak|natomiast|oraz|a)\b")
+
+# --- blokady ---
+LOCK_TOPICS = {
+    "icloud_lock": re.compile(
+        r"icloud|blokad\w* aktywacji|activation lock|find my|znajdz moj|apple ?id|konto apple"
+    ),
+    "mdm_lock": re.compile(r"\bmdm\b|zdaln\w* zarzadzani\w*|remote management|zarzadzan\w* przez (firme|organizacje)"),
+    "firmware_lock": re.compile(r"haslo (efi|firmware|bios)|blokad\w* (efi|firmware|bios)|efi lock|firmware lock"),
+}
+LOCK_FREE = re.compile(
+    r"\bbez\b|\bbrak\b|\bnie ma\b|\bnie posiada|wylogowan\w*|odblokowan\w*|\bczyst\w*|usunie\w*|wolny od|"
+    r"nie (jest|byl\w*) zablokowan|nie jest podpie\w*|odpie\w*|nie dotyczy"
+)
+LOCKED = re.compile(
+    r"zablokowan\w*|\bblokad\w*|\bzalogowan\w*|nie znam hasla|nie pamieta\w* hasla|"
+    r"(poprzedni\w*|bylego|innego) wlasciciela|nie (jest|byl\w*) wylogowan\w*|nie da sie wylogowac"
+)
+
+POWERS_ON = re.compile(r"(wlacza|uruchamia|odpala|startuje) sie|\bdziala\b|system wstaje|wchodzi do systemu")
+
+
+def _clause_before(text: str, start: int, max_words: int = 3) -> list[str]:
+    window = text[max(0, start - 60) : start]
+    parts = CLAUSE_BREAK.split(window)
+    tail = parts[-1] if parts else window
+    return (tail or "").split()[-max_words:]
+
+
+def _is_negated(text: str, start: int) -> bool:
+    if text[max(0, start - 3) : start] == "nie":  # "niezalany", "nieuszkodzony"
+        return True
+    return any(w in NEGATORS for w in _clause_before(text, start))
+
+
+def _context(text: str, start: int, end: int, before: int = 40, after: int = 40) -> str:
+    """Fragment wokół dopasowania przycięty do granic frazy."""
+    lo = max(0, start - before)
+    hi = min(len(text), end + after)
+    left = re.split(r"[.,;!?\n]", text[lo:start])[-1]
+    right = re.split(r"[.,;!?\n]", text[end:hi])[0]
+    return f"{left} {text[start:end]} {right}"
+
+
+def detect_lock(text: str, topic: str) -> TriState:
+    verdicts = []
+    for m in LOCK_TOPICS[topic].finditer(text):
+        ctx = _context(text, m.start(), m.end())
+        # kolejność ważna: "nie jest wylogowany" to blokada, choć zawiera "wylogowany"
+        if re.search(r"nie (jest|byl\w*) wylogowan|nie da sie wylogowac", ctx):
+            verdicts.append("yes")
+        elif LOCK_FREE.search(ctx):
+            verdicts.append("no")
+        elif LOCKED.search(ctx):
+            verdicts.append("yes")
+    if "yes" in verdicts:  # w razie sprzeczności – ostrożnie
+        return "yes"
+    if "no" in verdicts:
+        return "no"
+    return "unknown"
+
+
+def detect_faults(text: str, catalog: Catalog) -> list[str]:
+    found = []
+    for fault in catalog.faults.values():
+        for pattern in fault.patterns:
+            if any(not _is_negated(text, m.start()) for m in pattern.finditer(text)):
+                found.append(fault.key)
+                break
+    return found
+
+
+def detect_powers_on(text: str, faults: list[str]) -> TriState:
+    if "no_power" in faults:
+        return "no"
+    for m in POWERS_ON.finditer(text):
+        if not _is_negated(text, m.start()):
+            return "yes"
+    return "unknown"
+
+
+def _first_int(match: re.Match | None) -> int | None:
+    if not match:
+        return None
+    return next((int(g) for g in match.groups() if g), None)
+
+
+def extract_with_rules(title: str, description: str, params: dict[str, str] | None = None) -> ExtractedDevice:
+    catalog = load_catalog()
+    params_text = " ".join(f"{k}: {v}" for k, v in (params or {}).items())
+    text = fold(f"{title}. {description}. {params_text}")
+    title_f = fold(title)
+
+    family = next((name for name, rx in FAMILIES if rx.search(title_f)), None) or next(
+        (name for name, rx in FAMILIES if rx.search(text)), None
+    )
+
+    a_match = A_NUMBER.search(text)
+    a_number = f"A{a_match.group(1)}" if a_match else None
+    board = BOARD_NUMBER.search(text)
+
+    model = catalog.by_a_number(a_number) or catalog.by_alias(title_f, family) or catalog.by_alias(text, family)
+    if model and not family:
+        family = model.family
+
+    chip = None
+    if c := CHIP.search(text):
+        chip = f"m{c.group(1)}" + (f"_{c.group(2)}" if c.group(2) else "")
+    elif INTEL.search(text):
+        chip = "intel"
+    elif model:
+        chip = model.chip
+
+    years = [int(y) for y in YEAR.findall(text)]
+    if model:
+        lo, hi = model.years
+        in_range = [y for y in years if lo <= y <= hi]
+        year = in_range[0] if in_range else (lo if lo == hi else None)
+    else:
+        year = years[0] if years else None
+
+    screen = float(sc.group(1).replace(",", ".")) if (sc := SCREEN.search(text)) else None
+    if model is None:
+        model = catalog.resolve(family, year, chip, screen)
+
+    storage = None
+    if s := STORAGE.search(text):
+        storage = int(s.group(1) or s.group(2)) if (s.group(1) or s.group(2)) else int(s.group(3)) * 1024
+
+    faults = detect_faults(text, catalog)
+
+    return ExtractedDevice(
+        family=family,
+        model_key=model.key if model else None,
+        a_number=a_number,
+        board_number=f"820-{board.group(1)}" if board else None,
+        year=year,
+        chip=chip,
+        ram_gb=_first_int(RAM.search(text)) or _first_int(RAM_FALLBACK.search(text)),
+        screen_inches=screen,
+        storage_gb=storage,
+        icloud_lock=detect_lock(text, "icloud_lock"),
+        mdm_lock=detect_lock(text, "mdm_lock"),
+        firmware_lock=detect_lock(text, "firmware_lock"),
+        powers_on=detect_powers_on(text, faults),
+        faults=faults,
+        is_for_parts=bool(PARTS.search(text)),
+    )

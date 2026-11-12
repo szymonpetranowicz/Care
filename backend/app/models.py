@@ -1,0 +1,162 @@
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+# JSONB w Postgresie, zwykły JSON w innych silnikach (np. SQLite w testach)
+JsonType = JSON().with_variant(JSONB(), "postgresql")
+
+
+class Listing(Base):
+    """Ogłoszenie w postaci możliwie bliskiej źródłu."""
+
+    __tablename__ = "listings"
+    __table_args__ = (UniqueConstraint("source", "external_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))  # olx, manual, allegro, ...
+    external_id: Mapped[str] = mapped_column(String(128))
+    url: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, default="")
+    price_pln: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    negotiable: Mapped[bool | None] = mapped_column(Boolean)
+    location: Mapped[str | None] = mapped_column(String(255))
+    seller_name: Mapped[str | None] = mapped_column(String(255))
+    seller_external_id: Mapped[str | None] = mapped_column(String(128))
+    photos: Mapped[list] = mapped_column(JsonType, default=list)
+    params: Mapped[dict] = mapped_column(JsonType, default=dict)  # parametry strukturalne ze źródła
+    raw: Mapped[dict] = mapped_column(JsonType, default=dict)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | gone
+    needs_processing: Mapped[bool] = mapped_column(Boolean, default=True)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    device: Mapped["Device | None"] = relationship(back_populates="listing", cascade="all, delete-orphan")
+    snapshots: Mapped[list["ListingSnapshot"]] = relationship(cascade="all, delete-orphan")
+    assessments: Mapped[list["Assessment"]] = relationship(
+        cascade="all, delete-orphan", order_by="Assessment.created_at.desc()"
+    )
+    questions: Mapped[list["SellerQuestion"]] = relationship(
+        cascade="all, delete-orphan", order_by="SellerQuestion.created_at"
+    )
+    answers: Mapped[list["SellerAnswer"]] = relationship(
+        cascade="all, delete-orphan", order_by="SellerAnswer.created_at"
+    )
+    outcome: Mapped["Outcome | None"] = relationship(cascade="all, delete-orphan")
+
+
+class ListingSnapshot(Base):
+    """Historia zmian ogłoszenia (cena, opis) – sygnał do negocjacji i do oceny rynku."""
+
+    __tablename__ = "listing_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
+    price_pln: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Device(Base):
+    """Znormalizowany opis egzemplarza wyekstrahowany z ogłoszenia (+ odpowiedzi sprzedającego)."""
+
+    __tablename__ = "devices"
+
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True)
+    model_key: Mapped[str | None] = mapped_column(String(64))  # klucz z katalogu modeli
+    family: Mapped[str | None] = mapped_column(String(32))  # macbook_air, macbook_pro, imac, mac_mini, ...
+    a_number: Mapped[str | None] = mapped_column(String(16))
+    board_number: Mapped[str | None] = mapped_column(String(16))
+    year: Mapped[int | None]
+    chip: Mapped[str | None] = mapped_column(String(32))
+    ram_gb: Mapped[int | None]
+    storage_gb: Mapped[int | None]
+    icloud_lock: Mapped[str] = mapped_column(String(8), default="unknown")  # yes | no | unknown
+    mdm_lock: Mapped[str] = mapped_column(String(8), default="unknown")
+    firmware_lock: Mapped[str] = mapped_column(String(8), default="unknown")
+    powers_on: Mapped[str] = mapped_column(String(8), default="unknown")
+    faults: Mapped[list] = mapped_column(JsonType, default=list)  # klucze z katalogu usterek
+    is_for_parts: Mapped[bool] = mapped_column(Boolean, default=False)
+    missing_fields: Mapped[list] = mapped_column(JsonType, default=list)
+    extraction_method: Mapped[str] = mapped_column(String(32))  # rules | llm+rules
+    extraction_notes: Mapped[str | None] = mapped_column(Text)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    listing: Mapped[Listing] = relationship(back_populates="device")
+
+
+class Assessment(Base):
+    """Wynik oceny. Każda ocena ma wersję – pozwala porównywać reguły z modelem ML."""
+
+    __tablename__ = "assessments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
+    scoring_version: Mapped[str] = mapped_column(String(32))
+    verdict: Mapped[str] = mapped_column(String(16))  # buy | maybe | ask | donor | skip
+    difficulty: Mapped[str] = mapped_column(String(16))  # low | medium | high | blocked | unknown
+    confidence: Mapped[float]
+    resale_min: Mapped[float | None]
+    resale_max: Mapped[float | None]
+    parts_cost_min: Mapped[float | None]
+    parts_cost_max: Mapped[float | None]
+    labor_hours: Mapped[float | None]
+    success_probability: Mapped[float | None]
+    donor_value_min: Mapped[float | None]
+    donor_value_max: Mapped[float | None]
+    expected_profit_min: Mapped[float | None]
+    expected_profit_max: Mapped[float | None]
+    reasons: Mapped[list] = mapped_column(JsonType, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SellerQuestion(Base):
+    """Szkic wiadomości do sprzedającego. Wysyłka zawsze ręczna."""
+
+    __tablename__ = "seller_questions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    fields: Mapped[list] = mapped_column(JsonType, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | sent | answered | dismissed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SellerAnswer(Base):
+    """Odpowiedź sprzedającego wklejona przez użytkownika – trafia do ponownej ekstrakcji."""
+
+    __tablename__ = "seller_answers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Outcome(Base):
+    """Rzeczywisty wynik – dane treningowe dla przyszłego modelu ML."""
+
+    __tablename__ = "outcomes"
+
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True)
+    bought: Mapped[bool]
+    purchase_price: Mapped[float | None]
+    actual_faults: Mapped[list] = mapped_column(JsonType, default=list)
+    parts_cost: Mapped[float | None]
+    hours_spent: Mapped[float | None]
+    repaired: Mapped[bool | None]
+    sold_price: Mapped[float | None]
+    sold_as: Mapped[str | None] = mapped_column(String(16))  # working | parts | kept
+    notes: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

@@ -1,0 +1,179 @@
+# Katalog usterek.
+#
+# difficulty:  low    – wymiana modułu bez kombinowania (bateria, gładzik, SSD)
+#              medium – wymiana modułu wymagająca większego demontażu (matryca, top case)
+#              high   – praca na płycie, lutowanie, diagnostyka elektroniczna
+# parts_ratio: koszt części jako ułamek ceny sprawnego egzemplarza [min, max]
+# labor_hours: szacowany czas pracy
+# success:     szacowane prawdopodobieństwo udanej naprawy (do kalibracji na danych z `outcomes`)
+# patterns:    wyrażenia regularne (tekst znormalizowany do małych liter)
+#
+# Wartości są punktem startowym – docelowo kalibruje je pętla zwrotna (tabela outcomes).
+
+faults:
+  - key: screen_broken
+    name: Uszkodzona matryca / ekran
+    difficulty: medium
+    parts_ratio: [0.25, 0.45]
+    labor_hours: 1.5
+    success: 0.95
+    patterns:
+      - '(zbit|pękni[eę]t|rozbit|uszkodzon|popękan)\w*\s+(?:(?!nie\b)\w+\s+)?(ekran|matryc|wyświetlacz|lcd|display)'
+      - '(ekran|matryc|wyświetlacz|lcd)\w*\s+(?:(?!nie\b)\w+\s+)?(zbit|pękni[eę]t|rozbit|uszkodzon|do wymiany|popękan)'
+      - '(linie|paski|plam\w*|wyciek)\s+(?:(?!nie\b)\w+\s+)?na\s+(ekranie|matrycy|wyświetlaczu)'
+      - 'pęknięci\w+ (ekranu|matrycy|szybki)'
+
+  - key: backlight
+    name: Podświetlenie / flexgate
+    difficulty: high
+    parts_ratio: [0.02, 0.10]
+    labor_hours: 3
+    success: 0.8
+    patterns:
+      - 'flex ?gate'
+      - 'stage ?light|efekt sceniczny'
+      - 'brak podświetlenia (ekranu|matrycy)'
+      - 'podświetleni\w* (ekranu|matrycy) (nie działa|uszkodzon)'
+
+  - key: no_image
+    name: Brak obrazu
+    difficulty: high
+    parts_ratio: [0.0, 0.40]
+    labor_hours: 3
+    success: 0.65
+    patterns:
+      - 'brak obrazu'
+      - 'nie (ma|daje|wyświetla) obrazu'
+      - 'czarny ekran'
+      - 'nic nie wyświetla'
+
+  - key: keyboard
+    name: Klawiatura / top case
+    difficulty: medium
+    parts_ratio: [0.08, 0.20]
+    labor_hours: 2.5
+    success: 0.95
+    patterns:
+      - 'klawiatur\w* (?:(?!nie\b)\w+\s+)?(nie działa|uszkodzon|zalan|do wymiany|zacina|wariuje)'
+      - 'klawisz\w* (?:(?!nie\b)\w+\s+)?(nie działa|zacina|odpad|brak)'
+      - '(nie działa|brak|uszkodzon)\w* (?:(?!nie\b)\w+\s+)?(klawisz|klawiatur)'
+
+  - key: battery
+    name: Bateria
+    difficulty: low
+    parts_ratio: [0.05, 0.12]
+    labor_hours: 1.5
+    success: 0.98
+    patterns:
+      - '(bateri|akumulator)\w* (?:(?!nie\b)\w+\s+)?(do wymiany|spuchni|serwis|nie trzyma|padni|zużyt|uszkodzon|wymaga)'
+      - 'serwis baterii|wymień baterię|service battery'
+      - 'spuchni[eę]t\w* (bateri|akumulator)'
+
+  - key: trackpad
+    name: Gładzik
+    difficulty: low
+    parts_ratio: [0.05, 0.12]
+    labor_hours: 1
+    success: 0.95
+    patterns:
+      - '(gładzik|touchpad|trackpad|touch pad)\w* (?:(?!nie\b)\w+\s+)?(nie działa|uszkodzon|nie klika|pęknięt|zacina)'
+
+  - key: charging
+    name: Ładowanie / port USB-C / MagSafe
+    difficulty: medium
+    parts_ratio: [0.02, 0.10]
+    labor_hours: 2
+    success: 0.7
+    patterns:
+      - 'nie (ł|l)aduje'
+      - '(port|gniazd)\w* (?:(?!nie\b)\w+\s+)?(usb|ładowania|magsafe)\w* (?:(?!nie\b)\w+\s+)?(uszkodzon|nie działa|wyrwan)'
+      - 'nie widzi ładowarki'
+
+  - key: no_power
+    name: Nie włącza się
+    difficulty: high
+    parts_ratio: [0.0, 0.10]
+    labor_hours: 4
+    success: 0.55
+    patterns:
+      - 'nie (włącza|wlacza|odpala|startuje)'
+      - 'nie (uruchamia|reaguje) (się )?(na (przycisk|zasilanie|ładowark)|w ogóle|wcale)'
+      - 'nie daje (oznak|znaku) życia'
+      - 'brak (oznak )?życia'
+      - 'brak reakcji na (przycisk|zasilanie|ładowark)'
+      - '\bmartwy\b'
+
+  - key: no_boot
+    name: Nie uruchamia systemu (bootloop, znak zapytania)
+    difficulty: medium
+    parts_ratio: [0.0, 0.15]
+    labor_hours: 2
+    success: 0.75
+    patterns:
+      - 'nie bootuje|boot ?loop|kernel panic'
+      - '(folder|katalog)\w* ze znakiem zapytania|znak zapytania'
+      - 'restartuje się|resetuje się'
+      - 'pętl\w* (startu|uruchamiania|rozruchu)'
+      - '(zawiesza|zatrzymuje) się na (logo|jabłk|pasku)'
+
+  - key: liquid_damage
+    name: Zalanie
+    difficulty: high
+    parts_ratio: [0.0, 0.25]
+    labor_hours: 5
+    success: 0.45
+    patterns:
+      - 'zalan\w*|zalaniu|zalania'
+      - 'kontakt\w* z (wodą|płynem|cieczą)'
+      - 'wylan\w* (?:(?!nie\b)\w+\s+)?(kaw|herbat|wod|piw|sok|napój|płyn)'
+      - '(kawa|herbata|woda|piwo|sok)\w* (na|w|do) (klawiatur|środk|laptop)'
+
+  - key: gpu
+    name: Układ graficzny
+    difficulty: high
+    parts_ratio: [0.02, 0.15]
+    labor_hours: 5
+    success: 0.5
+    patterns:
+      - '(uszkodzon|padni[eę]t|spalon)\w* (?:(?!nie\b)\w+\s+)?(karta graficzna|kart\w* graficzn|grafik|gpu)'
+      - '(karta graficzna|gpu|grafika) (?:(?!nie\b)\w+\s+)?(do wymiany|uszkodzon|padł|nie działa)'
+      - 'artefakt\w*'
+
+  - key: case_damage
+    name: Uszkodzenia obudowy
+    difficulty: low
+    parts_ratio: [0.05, 0.20]
+    labor_hours: 1
+    success: 1.0
+    patterns:
+      - 'wgnie[cćt]\w*'
+      - '(obudow|klap|pokryw|rant|narożnik)\w* (?:(?!nie\b)\w+\s+)?(uszkodzon|zgięt|pęknięt|wygięt|odkształcon)'
+      - '\bzgięt\w*|\bwygięt\w*'
+
+  - key: missing_storage
+    name: Brak dysku
+    difficulty: low
+    parts_ratio: [0.03, 0.08]
+    labor_hours: 0.5
+    success: 0.95
+    patterns:
+      - '(bez|brak|nie ma) (?:(?!nie\b)\w+\s+)?(dysku|ssd)'
+
+  - key: peripherals
+    name: Głośniki / kamera / Wi-Fi / Touch Bar
+    difficulty: low
+    parts_ratio: [0.02, 0.08]
+    labor_hours: 1
+    success: 0.9
+    patterns:
+      - '(głośnik|kamer|mikrofon|wi-?fi|bluetooth|touch ?bar)\w* (?:(?!nie\b)\w+\s+)?(nie działa|trzeszcz|charcz|uszkodzon)'
+
+  - key: overheating
+    name: Przegrzewanie / wentylator
+    difficulty: low
+    parts_ratio: [0.02, 0.06]
+    labor_hours: 1
+    success: 0.9
+    patterns:
+      - 'przegrzewa|grzeje się'
+      - 'wentylator\w* (?:(?!nie\b)\w+\s+)?(głośn|hałas|nie działa|szumi)'

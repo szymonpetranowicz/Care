@@ -1,0 +1,64 @@
+name: care
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-care}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-care}
+      POSTGRES_DB: ${POSTGRES_DB:-care}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"   # tylko lokalnie – do narzędzi i migracji z hosta
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-care}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-care}:${POSTGRES_PASSWORD:-care}@db:5432/${POSTGRES_DB:-care}
+      OLLAMA_URL: http://ollama:11434
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_BIND:-0.0.0.0}:8000:8000"   # dostępne w sieci lokalnej
+    restart: unless-stopped
+
+  # Cykliczny scraper – domyślnie wyłączony. Włączenie: docker compose --profile scraper up -d
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-care}:${POSTGRES_PASSWORD:-care}@db:5432/${POSTGRES_DB:-care}
+      OLLAMA_URL: http://ollama:11434
+    depends_on:
+      api:
+        condition: service_started
+    profiles: ["scraper"]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  ollama:

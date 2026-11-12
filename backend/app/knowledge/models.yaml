@@ -1,0 +1,309 @@
+# Katalog modeli Apple.
+#
+# UWAGA: ceny są WSTĘPNYMI szacunkami (PLN, rynek wtórny PL, koniec 2026) do kalibracji.
+#   working: [min, max]  – cena sprzedaży sprawnego egzemplarza w bazowej konfiguracji
+#   donor:   [min, max]  – wartość jako dawca / na części (bez blokad)
+# aliases: wyrażenia regularne dopasowywane do tytułu+opisu (małe litery), gdy brak numeru A.
+# Uwaga: ten sam numer A bywa współdzielony (np. A2338 = MBP 13" M1 2020 i M2 2022).
+
+defaults:
+  macbook_air: {working: [1200, 2500], donor: [250, 600]}
+  macbook_pro: {working: [1500, 3500], donor: [300, 800]}
+  macbook: {working: [500, 900], donor: [100, 250]}
+  imac: {working: [900, 2500], donor: [200, 500]}
+  mac_mini: {working: [800, 2000], donor: [150, 400]}
+
+models:
+  # ---------------- MacBook Air ----------------
+  - key: mba_13_2012_2017
+    name: MacBook Air 13" (2012–2017)
+    family: macbook_air
+    a_numbers: [A1466]
+    years: [2012, 2017]
+    chip: intel
+    working: [500, 900]
+    donor: [120, 250]
+    known_issues: [battery, keyboard]
+  - key: mba_13_2018_2019
+    name: MacBook Air 13" Retina (2018–2019)
+    family: macbook_air
+    a_numbers: [A1932]
+    years: [2018, 2019]
+    chip: intel_t2
+    working: [1000, 1500]
+    donor: [250, 450]
+    known_issues: [keyboard, no_power]
+  - key: mba_13_2020_intel
+    name: MacBook Air 13" (2020, Intel)
+    family: macbook_air
+    a_numbers: [A2179]
+    years: [2020, 2020]
+    chip: intel_t2
+    working: [1200, 1700]
+    donor: [300, 500]
+    known_issues: [no_power, overheating]
+  - key: mba_13_m1
+    name: MacBook Air 13" M1 (2020)
+    family: macbook_air
+    a_numbers: [A2337]
+    years: [2020, 2020]
+    chip: m1
+    aliases: ['air.{0,20}\bm1\b', '\bm1\b.{0,20}air']
+    working: [1900, 2600]
+    donor: [500, 850]
+    known_issues: [screen_broken]
+  - key: mba_13_m2
+    name: MacBook Air 13" M2 (2022)
+    family: macbook_air
+    a_numbers: [A2681]
+    years: [2022, 2022]
+    chip: m2
+    aliases: ['air.{0,20}\bm2\b', '\bm2\b.{0,20}air']
+    working: [2800, 3600]
+    donor: [700, 1100]
+    known_issues: [screen_broken]
+  - key: mba_15_m2
+    name: MacBook Air 15" M2 (2023)
+    family: macbook_air
+    a_numbers: [A2941]
+    years: [2023, 2023]
+    chip: m2
+    aliases: ['air.{0,10}15.{0,15}\bm2\b']
+    working: [3300, 4100]
+    donor: [800, 1300]
+    known_issues: [screen_broken]
+  - key: mba_13_m3
+    name: MacBook Air 13" M3 (2024)
+    family: macbook_air
+    a_numbers: [A3113]
+    years: [2024, 2024]
+    chip: m3
+    aliases: ['air.{0,20}\bm3\b', '\bm3\b.{0,20}air']
+    working: [3600, 4500]
+    donor: [900, 1400]
+    known_issues: [screen_broken]
+  - key: mba_15_m3
+    name: MacBook Air 15" M3 (2024)
+    family: macbook_air
+    a_numbers: [A3114]
+    years: [2024, 2024]
+    chip: m3
+    aliases: ['air.{0,10}15.{0,15}\bm3\b']
+    working: [4100, 5000]
+    donor: [1000, 1600]
+    known_issues: [screen_broken]
+
+  # ---------------- MacBook Pro (Intel) ----------------
+  - key: mbp_13_2013_2015
+    name: MacBook Pro 13" Retina (2013–2015)
+    family: macbook_pro
+    a_numbers: [A1502]
+    years: [2013, 2015]
+    chip: intel
+    working: [600, 1000]
+    donor: [150, 300]
+    known_issues: [battery, screen_broken]
+  - key: mbp_15_2012_2015
+    name: MacBook Pro 15" Retina (2012–2015)
+    family: macbook_pro
+    a_numbers: [A1398]
+    years: [2012, 2015]
+    chip: intel
+    working: [800, 1300]
+    donor: [200, 350]
+    known_issues: [gpu, battery]
+  - key: mbp_13_2016_2017
+    name: MacBook Pro 13" (2016–2017)
+    family: macbook_pro
+    a_numbers: [A1706, A1708]
+    years: [2016, 2017]
+    chip: intel
+    working: [800, 1300]
+    donor: [200, 350]
+    known_issues: [flexgate, keyboard, battery]
+  - key: mbp_15_2016_2017
+    name: MacBook Pro 15" (2016–2017)
+    family: macbook_pro
+    a_numbers: [A1707]
+    years: [2016, 2017]
+    chip: intel
+    working: [1100, 1700]
+    donor: [250, 450]
+    known_issues: [flexgate, keyboard]
+  - key: mbp_13_2018_2019
+    name: MacBook Pro 13" (2018–2019)
+    family: macbook_pro
+    a_numbers: [A1989, A2159]
+    years: [2018, 2019]
+    chip: intel_t2
+    working: [1200, 1900]
+    donor: [300, 500]
+    known_issues: [backlight, keyboard, no_power]
+  - key: mbp_15_2018_2019
+    name: MacBook Pro 15" (2018–2019)
+    family: macbook_pro
+    a_numbers: [A1990]
+    years: [2018, 2019]
+    chip: intel_t2
+    working: [1600, 2500]
+    donor: [400, 650]
+    known_issues: [backlight, keyboard, no_power]
+  - key: mbp_16_2019
+    name: MacBook Pro 16" (2019)
+    family: macbook_pro
+    a_numbers: [A2141]
+    years: [2019, 2019]
+    chip: intel_t2
+    aliases: ['pro.{0,10}16.{0,15}(2019|intel|i7|i9)']
+    working: [2300, 3200]
+    donor: [550, 900]
+    known_issues: [gpu, no_power, liquid_damage]
+  - key: mbp_13_2020_intel
+    name: MacBook Pro 13" (2020, Intel)
+    family: macbook_pro
+    a_numbers: [A2251, A2289]
+    years: [2020, 2020]
+    chip: intel_t2
+    working: [1600, 2300]
+    donor: [400, 650]
+    known_issues: [no_power]
+
+  # ---------------- MacBook Pro (Apple Silicon) ----------------
+  - key: mbp_13_m1_m2
+    name: MacBook Pro 13" M1/M2 (2020/2022)
+    family: macbook_pro
+    a_numbers: [A2338]
+    years: [2020, 2022]
+    chip: m1
+    aliases: ['pro.{0,10}13.{0,15}\bm[12]\b', 'pro.{0,15}\bm[12]\b(?!\s*(pro|max))']
+    working: [2300, 3300]
+    donor: [600, 950]
+    known_issues: [screen_broken]
+  - key: mbp_14_m1pro
+    name: MacBook Pro 14" M1 Pro/Max (2021)
+    family: macbook_pro
+    a_numbers: [A2442]
+    years: [2021, 2021]
+    chip: m1_pro
+    aliases: ['pro.{0,10}14.{0,20}m1\s*(pro|max)']
+    working: [3800, 5200]
+    donor: [1000, 1600]
+    known_issues: [screen_broken]
+  - key: mbp_16_m1pro
+    name: MacBook Pro 16" M1 Pro/Max (2021)
+    family: macbook_pro
+    a_numbers: [A2485]
+    years: [2021, 2021]
+    chip: m1_pro
+    aliases: ['pro.{0,10}16.{0,20}m1\s*(pro|max)']
+    working: [4600, 6200]
+    donor: [1200, 1900]
+    known_issues: [screen_broken]
+  - key: mbp_14_m2pro
+    name: MacBook Pro 14" M2 Pro/Max (2023)
+    family: macbook_pro
+    a_numbers: [A2779]
+    years: [2023, 2023]
+    chip: m2_pro
+    aliases: ['pro.{0,10}14.{0,20}m2\s*(pro|max)']
+    working: [4800, 6300]
+    donor: [1200, 1900]
+    known_issues: [screen_broken]
+  - key: mbp_16_m2pro
+    name: MacBook Pro 16" M2 Pro/Max (2023)
+    family: macbook_pro
+    a_numbers: [A2780]
+    years: [2023, 2023]
+    chip: m2_pro
+    aliases: ['pro.{0,10}16.{0,20}m2\s*(pro|max)']
+    working: [5600, 7200]
+    donor: [1400, 2200]
+    known_issues: [screen_broken]
+  - key: mbp_14_m3
+    name: MacBook Pro 14" M3 (2023)
+    family: macbook_pro
+    a_numbers: [A2918]
+    years: [2023, 2023]
+    chip: m3
+    aliases: ['pro.{0,10}14.{0,15}\bm3\b(?!\s*(pro|max))']
+    working: [4600, 5800]
+    donor: [1100, 1700]
+    known_issues: [screen_broken]
+  - key: mbp_14_m3pro
+    name: MacBook Pro 14" M3 Pro/Max (2023)
+    family: macbook_pro
+    a_numbers: [A2992]
+    years: [2023, 2023]
+    chip: m3_pro
+    aliases: ['pro.{0,10}14.{0,20}m3\s*(pro|max)']
+    working: [5800, 7800]
+    donor: [1400, 2300]
+    known_issues: [screen_broken]
+  - key: mbp_16_m3pro
+    name: MacBook Pro 16" M3 Pro/Max (2023)
+    family: macbook_pro
+    a_numbers: [A2991]
+    years: [2023, 2023]
+    chip: m3_pro
+    aliases: ['pro.{0,10}16.{0,20}m3\s*(pro|max)']
+    working: [6800, 9000]
+    donor: [1700, 2700]
+    known_issues: [screen_broken]
+
+  # ---------------- Komputery stacjonarne ----------------
+  - key: imac_215_2012_2019
+    name: iMac 21.5" (2012–2019)
+    family: imac
+    a_numbers: [A1418]
+    years: [2012, 2019]
+    chip: intel
+    working: [500, 1200]
+    donor: [150, 300]
+    known_issues: [no_boot, screen_broken]
+  - key: imac_27_2012_2019
+    name: iMac 27" (2012–2019)
+    family: imac
+    a_numbers: [A1419]
+    years: [2012, 2019]
+    chip: intel
+    working: [900, 2200]
+    donor: [250, 500]
+    known_issues: [no_boot, gpu, screen_broken]
+  - key: imac_27_2020
+    name: iMac 27" (2020)
+    family: imac
+    a_numbers: [A2115]
+    years: [2020, 2020]
+    chip: intel_t2
+    working: [2500, 3800]
+    donor: [600, 1000]
+    known_issues: [screen_broken]
+  - key: mac_mini_2018
+    name: Mac mini (2018)
+    family: mac_mini
+    a_numbers: [A1993]
+    years: [2018, 2018]
+    chip: intel_t2
+    working: [900, 1600]
+    donor: [200, 400]
+    known_issues: [no_power]
+  - key: mac_mini_m1
+    name: Mac mini M1 (2020)
+    family: mac_mini
+    a_numbers: [A2348]
+    years: [2020, 2020]
+    chip: m1
+    aliases: ['mini.{0,20}\bm1\b']
+    working: [1400, 2000]
+    donor: [350, 600]
+    known_issues: [no_power]
+  - key: mac_mini_m2
+    name: Mac mini M2 / M2 Pro (2023)
+    family: mac_mini
+    a_numbers: [A2686, A2816]
+    years: [2023, 2023]
+    chip: m2
+    aliases: ['mini.{0,20}\bm2\b']
+    working: [1900, 3200]
+    donor: [450, 800]
+    known_issues: [no_power]
