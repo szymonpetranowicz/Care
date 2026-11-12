@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Names } from "../App";
 import { api, assetUrl } from "../api";
-import { DIFFICULTY, MISSING, money, range, TRI, VERDICT } from "../labels";
+import { age, date, DIFFICULTY, MISSING, money, range, TRI, VERDICT } from "../labels";
 import type { ListingDetail, Question } from "../types";
 import { profitClass } from "./ListingList";
 import { OutcomeForm } from "./OutcomeForm";
@@ -79,6 +79,18 @@ export function ListingDetailView({ id, names, onBack, onChanged }: Props) {
               </>
             )}
           </p>
+          <p className="muted small">
+            Dodane:{" "}
+            {data.posted_at ? (
+              <strong className="text">
+                {date(data.posted_at, true)} ({age(data.posted_at)})
+              </strong>
+            ) : (
+              "nieznana – kliknij „I'll take care” na ogłoszeniu ponownie"
+            )}
+            {" · w Care od "}
+            {date(data.first_seen_at)}
+          </p>
         </div>
         {a && <span className={`badge big v-${a.verdict}`}>{VERDICT[a.verdict]}</span>}
       </header>
@@ -120,6 +132,13 @@ export function ListingDetailView({ id, names, onBack, onChanged }: Props) {
           </div>
         </section>
       )}
+
+      <NotesCard
+        initial={data.user_notes ?? ""}
+        busy={busy === "notes"}
+        disabled={!!busy}
+        onSubmit={(text) => run("notes", () => api.setNotes(id, text))}
+      />
 
       {openQuestion && (
         <QuestionCard
@@ -296,6 +315,37 @@ function AnswerCard({
           }}
         >
           {busy ? "Analizuję…" : "Dodaj i przelicz"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function NotesCard({
+  initial,
+  busy,
+  disabled,
+  onSubmit,
+}: {
+  initial: string;
+  busy: boolean;
+  disabled: boolean;
+  onSubmit: (text: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState(initial);
+  useEffect(() => setText(initial), [initial]);
+  const changed = text.trim() !== initial.trim();
+  return (
+    <section className="card">
+      <h3>Twoje uwagi</h3>
+      <p className="muted small">
+        Popraw to, co aplikacja źle odczytała. Uwagi są ważniejsze od treści ogłoszenia, np. „model A2338, nie był
+        zalany, włącza się, iCloud wylogowany, ekran cały”.
+      </p>
+      <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Twoje korekty…" />
+      <div className="actions">
+        <button className="primary" disabled={disabled || !changed} onClick={() => onSubmit(text)}>
+          {busy ? "Przeliczam…" : "Zapisz i przelicz"}
         </button>
       </div>
     </section>

@@ -5,7 +5,7 @@
  * Serwisy zmieniają układ stron, więc wynik zawsze trafia do edytowalnego panelu przed wysłaniem.
  */
 
-/* exported careExtract, careDetectSource */
+/* exported careExtract, careDetectSource, careParsePostedAt */
 
 const OFFER_PATTERNS = {
   olx: /^https:\/\/www\.olx\.pl\/d\/oferta\//,
@@ -86,6 +86,51 @@ function guessPrice() {
   return null;
 }
 
+const MONTHS = {
+  stycznia: 0, lutego: 1, marca: 2, kwietnia: 3, maja: 4, czerwca: 5, lipca: 6, sierpnia: 7,
+  wrzesnia: 8, pazdziernika: 9, listopada: 10, grudnia: 11,
+};
+const foldPl = (s) =>
+  s.toLowerCase().replace(/[ąćęłńóśźż]/g, (c) => ({ ą: "a", ć: "c", ę: "e", ł: "l", ń: "n", ó: "o", ś: "s", ź: "z", ż: "z" })[c]);
+
+/**
+ * Data wystawienia z tekstu typu "Dodane dzisiaj o 14:32", "Dodano wczoraj", "Dodane 10 listopada 2026",
+ * "10.11.2026". Zwraca ISO (UTC) albo null. `now` – do testów.
+ */
+function careParsePostedAt(raw, now = new Date()) {
+  if (!raw) return null;
+  const t = foldPl(raw);
+  const time = t.match(/\b(\d{1,2}):(\d{2})\b/);
+  const [h, mi] = time ? [Number(time[1]), Number(time[2])] : [12, 0];
+  let date = null;
+  if (/\bdzisiaj|\bdzis\b/.test(t)) date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  else if (/\bwczoraj/.test(t)) date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  else {
+    const named = t.match(/\b(\d{1,2})\s+([a-z]+)\s+(\d{4})\b/);
+    const numeric = t.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/);
+    if (named && named[2] in MONTHS) date = new Date(Number(named[3]), MONTHS[named[2]], Number(named[1]));
+    else if (numeric) date = new Date(Number(numeric[3]), Number(numeric[2]) - 1, Number(numeric[1]));
+  }
+  if (!date || isNaN(date)) return null;
+  date.setHours(h, mi, 0, 0);
+  return date > now ? null : date.toISOString();
+}
+
+function guessPostedAt(product) {
+  // 1) dane strukturalne, 2) znane atrybuty, 3) element <time>, 4) tekst "Dodane ..." gdziekolwiek na stronie
+  const ld = product?.datePosted || product?.datePublished || product?.offers?.validFrom;
+  if (ld && !isNaN(new Date(ld))) return new Date(ld).toISOString();
+  const el = document.querySelector('[data-cy="ad-posted-at"], [data-testid*="posted" i], [data-testid*="date" i]');
+  const fromEl = careParsePostedAt(el?.innerText);
+  if (fromEl) return fromEl;
+  const timeEl = document.querySelector("main time[datetime], article time[datetime]");
+  if (timeEl && !isNaN(new Date(timeEl.getAttribute("datetime")))) {
+    return new Date(timeEl.getAttribute("datetime")).toISOString();
+  }
+  const m = document.body.innerText.match(/Dodan[eoay]\s+[^\n]{3,40}/i);
+  return careParsePostedAt(m?.[0]);
+}
+
 const IMAGE_CDN = /(olxcdn\.com|olx\.cdn\.com|allegroimg\.com|allegrolokalnie\.pl)/i;
 
 /** Zdjęcia z galerii ogłoszenia: obrazki z CDN serwisu, z pominięciem miniaturek i ikon. */
@@ -126,6 +171,7 @@ function careExtract() {
     price_pln: parsePrice(offer?.price ?? offer?.lowPrice) ?? guessPrice(),
     description,
     photos,
+    posted_at: guessPostedAt(product),
     location: null,
     seller_name: null,
     params: {},

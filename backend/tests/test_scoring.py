@@ -54,7 +54,8 @@ def test_question_prioritizes_icloud_and_limits_count():
         "MacBook", ["price", "firmware_lock", "fault_description", "powers_on", "model", "icloud_lock"]
     )
     assert fields[0] == "icloud_lock"
-    assert len(fields) == 3
+    assert len(fields) == 4
     assert "iCloud" in text
-    assert "MacBook" not in text  # sprzedający wie, o co chodzi – nie powtarzamy tytułu
-    assert "1." not in text
+    assert "MacBook" not in text  # rozmowa dotyczy ogłoszenia – nie powtarzamy tytułu
+    assert "ogłoszen" not in text
+    assert text.splitlines()[1].startswith("1. ")

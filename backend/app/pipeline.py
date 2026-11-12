@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.extraction.llm import extract_with_llm, merge
+from app.extraction.notes import apply_user_notes
 from app.extraction.rules import extract_with_rules
 from app.models import Assessment, Device, Listing, ListingSnapshot, SellerQuestion
 from app.questions.generator import build_question
@@ -54,10 +55,13 @@ def ingest(session: Session, raw: RawListing) -> tuple[Listing, bool]:
         listing.photos = raw.photos
         listing.params = raw.params
         listing.raw = raw.raw
-        listing.posted_at = raw.posted_at
         listing.content_hash = h
         listing.needs_processing = True
         listing.snapshots.append(ListingSnapshot(price_pln=price, content_hash=h))
+    # Data wystawienia nie wpływa na ocenę, więc aktualizujemy ją niezależnie od zmian treści
+    # (np. ponowne kliknięcie w rozszerzeniu uzupełnia brakującą datę).
+    if raw.posted_at is not None:
+        listing.posted_at = raw.posted_at
     return listing, changed
 
 
@@ -66,10 +70,19 @@ def process(session: Session, listing: Listing) -> Assessment:
     answers = "\n".join(f"Odpowiedź sprzedającego: {a.text}" for a in listing.answers)
     description = f"{listing.description}\n{answers}".strip()
 
+    notes = (listing.user_notes or "").strip()
     rules = extract_with_rules(listing.title, description, listing.params)
     params_text = "\n".join(f"{k}: {v}" for k, v in (listing.params or {}).items())
-    llm = extract_with_llm(f"Tytuł: {listing.title}\nParametry:\n{params_text}\nOpis:\n{description}")
+    llm_input = f"Tytuł: {listing.title}\nParametry:\n{params_text}\nOpis:\n{description}"
+    if notes:
+        llm_input += (
+            "\n\nUWAGI KUPUJĄCEGO (sprawdzone informacje – mają pierwszeństwo przed opisem "
+            f"i odpowiedziami; jeśli przeczą opisowi, wierz uwagom):\n{notes}"
+        )
+    llm = extract_with_llm(llm_input)
     device_data = merge(rules, llm)
+    if notes:
+        device_data = apply_user_notes(device_data, notes, llm.faults if llm else None)
 
     price = float(listing.price_pln) if listing.price_pln is not None else None
     result = assess(device_data, price)
@@ -81,7 +94,7 @@ def process(session: Session, listing: Listing) -> Assessment:
     ):
         setattr(device, field, getattr(device_data, field))
     device.missing_fields = result.missing_fields
-    device.extraction_method = "llm+rules" if llm else "rules"
+    device.extraction_method = ("llm+rules" if llm else "rules") + ("+notes" if notes else "")
     device.extraction_notes = device_data.notes
     device.extracted_at = datetime.now(UTC)
     listing.device = device

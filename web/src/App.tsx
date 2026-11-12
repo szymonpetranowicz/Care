@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "./api";
+import { api, type SortKey } from "./api";
 import { ImportForm } from "./components/ImportForm";
 import { ListingDetailView } from "./components/ListingDetail";
+import { FilterPanel } from "./components/FilterPanel";
 import { ListingList } from "./components/ListingList";
+import { applyFilters, type Filters, loadFilters, saveFilters } from "./filters";
 import { VERDICT } from "./labels";
 import type { ListingSummary, Verdict } from "./types";
 
@@ -22,6 +24,13 @@ export function App() {
   const [items, setItems] = useState<ListingSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Verdict | "all">("all");
+  const [sort, setSort] = useState<SortKey>("profit");
+  const [filters, setFiltersState] = useState<Filters>(loadFilters);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const setFilters = (f: Filters) => {
+    setFiltersState(f);
+    saveFilters(f);
+  };
   const [selected, setSelected] = useState<number | null>(idFromHash);
   const [showImport, setShowImport] = useState(false);
   const [models, setModels] = useState<Record<string, string>>({});
@@ -29,22 +38,31 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const data = await api.listings();
+      const data = await api.listings(sort);
       setItems(data.items);
       setError(null);
     } catch (e) {
       setError(`Nie można połączyć się z API: ${(e as Error).message}`);
     }
-  }, []);
+  }, [sort]);
 
   useEffect(() => {
     refresh();
-    api.models().then((m) => setModels(Object.fromEntries(m.map((x) => [x.key, x.name])))).catch(() => {});
-    api.faults().then((f) => setFaults(Object.fromEntries(f.map((x) => [x.key, x.name])))).catch(() => {});
+  }, [refresh]);
+
+  useEffect(() => {
+    api
+      .models()
+      .then((m) => setModels(Object.fromEntries(m.map((x) => [x.key, x.name]))))
+      .catch(() => {});
+    api
+      .faults()
+      .then((f) => setFaults(Object.fromEntries(f.map((x) => [x.key, x.name]))))
+      .catch(() => {});
     const onHash = () => setSelected(idFromHash());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, [refresh]);
+  }, []);
 
   const names: Names = useMemo(
     () => ({
@@ -54,13 +72,16 @@ export function App() {
     [models, faults],
   );
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = { all: items.length };
-    for (const i of items) if (i.verdict) c[i.verdict] = (c[i.verdict] ?? 0) + 1;
-    return c;
-  }, [items]);
+  // Filtry z panelu działają przed werdyktem, więc liczniki na chipach pokazują wynik po filtrowaniu.
+  const filtered = useMemo(() => applyFilters(items, filters, names.model), [items, filters, names]);
 
-  const visible = filter === "all" ? items : items.filter((i) => i.verdict === filter);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: filtered.length };
+    for (const i of filtered) if (i.verdict) c[i.verdict] = (c[i.verdict] ?? 0) + 1;
+    return c;
+  }, [filtered]);
+
+  const visible = filter === "all" ? filtered : filtered.filter((i) => i.verdict === filter);
 
   const open = (id: number | null) => {
     window.location.hash = id ? `#/listing/${id}` : "";
@@ -92,6 +113,14 @@ export function App() {
 
       <main className="layout">
         <section className="list-pane">
+          <FilterPanel
+            value={filters}
+            onChange={setFilters}
+            open={filtersOpen}
+            onToggle={() => setFiltersOpen((v) => !v)}
+            shown={visible.length}
+            total={items.length}
+          />
           <nav className="filters">
             {FILTERS.map((f) => (
               <button key={f} className={`chip ${filter === f ? "active" : ""}`} onClick={() => setFilter(f)}>
@@ -100,6 +129,16 @@ export function App() {
               </button>
             ))}
           </nav>
+          <div className="sortbar">
+            <label>
+              Sortuj:
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+                <option value="profit">potencjalny zysk</option>
+                <option value="posted">najnowsze ogłoszenia</option>
+                <option value="seen">ostatnio dodane do Care</option>
+              </select>
+            </label>
+          </div>
           <ListingList items={visible} selected={selected} onSelect={open} names={names} />
         </section>
 

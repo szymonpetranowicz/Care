@@ -1,6 +1,6 @@
 import type { Names } from "../App";
 import { assetUrl } from "../api";
-import { DIFFICULTY, money, range, VERDICT } from "../labels";
+import { age, DIFFICULTY, money, range, VERDICT } from "../labels";
 import type { ListingSummary } from "../types";
 
 interface Props {
@@ -39,6 +39,9 @@ export function ListingList({ items, selected, onSelect, names }: Props) {
                     <span className={`badge d-${item.difficulty}`}>{DIFFICULTY[item.difficulty]}</span>
                   )}
                   <span className="muted">{names.model(item.model_key)}</span>
+              <span className="muted posted" title="Data wystawienia ogłoszenia">
+                {item.posted_at ? `· dodane ${age(item.posted_at)}` : "· data nieznana"}
+              </span>
                 </div>
                 <div className="row-bottom">
                   <span className="muted">Zysk:</span>{" "}

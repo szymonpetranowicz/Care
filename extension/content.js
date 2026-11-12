@@ -66,13 +66,23 @@
   const num = (v) => (v == null ? "?" : Math.round(v).toLocaleString("pl-PL"));
   const range = (min, max) => (min == null && max == null ? "–" : `${num(min)} – ${num(max)} zł`);
 
+  /** ISO → "RRRR-MM-DD" w czasie lokalnym (dla <input type="date">). */
+  const localDate = (iso) => {
+    if (!iso) return "";
+    const x = new Date(iso);
+    return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  };
+
   function showForm() {
     const d = careExtract();
+    const origDate = localDate(d.posted_at);
     panel.innerHTML = `
       <h2>Wyślij do Care</h2>
       <p class="hint">Sprawdź i popraw dane. Jeśli opis się nie wczytał, zaznacz go na stronie myszką i kliknij przycisk ponownie.</p>
       <label>Tytuł <input name="title" value="${esc(d.title)}"></label>
       <label>Cena (zł) <input name="price" inputmode="decimal" value="${esc(d.price_pln ?? "")}"></label>
+      <label>Data dodania ogłoszenia ${origDate ? "" : "(nie odczytano – uzupełnij)"}
+        <input name="posted" type="date" value="${origDate}"></label>
       <label>Opis <textarea name="description" rows="8">${esc(d.description)}</textarea></label>
       <p class="hint">Źródło: ${esc(d.source)} · zdjęć: ${d.photos.length}</p>
       <div class="err" hidden></div>
@@ -93,6 +103,9 @@
         description: panel.querySelector('[name="description"]').value.trim(),
         price_pln: price ? Number(price) : null,
       };
+      const posted = panel.querySelector('[name="posted"]').value;
+      // niezmieniona data → zachowujemy dokładną godzinę ze strony
+      payload.posted_at = !posted ? null : posted === origDate ? d.posted_at : new Date(`${posted}T12:00`).toISOString();
       if (!payload.title) {
         err.textContent = "Tytuł jest wymagany.";
         err.hidden = false;

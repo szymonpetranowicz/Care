@@ -12,6 +12,7 @@ export interface ListingSummary {
   status: string;
   photo: string | null;
   model_key: string | null;
+  family: string | null;
   faults: string[];
   icloud_lock: TriState;
   verdict: Verdict | null;
@@ -19,6 +20,7 @@ export interface ListingSummary {
   confidence: number | null;
   expected_profit_min: number | null;
   expected_profit_max: number | null;
+  posted_at: string | null;
   first_seen_at: string;
 }
 
@@ -84,6 +86,7 @@ export interface Outcome {
 
 export interface ListingDetail extends ListingSummary {
   description: string;
+  user_notes: string | null;
   params: Record<string, string>;
   photos: string[];
   stored_photos: { id: number; url: string }[];

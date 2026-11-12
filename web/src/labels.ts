@@ -38,3 +38,28 @@ export function range(min: number | null | undefined, max: number | null | undef
   if (min == null && max == null) return "–";
   return `${pln.format(min ?? 0)} – ${pln.format(max ?? 0)} zł`;
 }
+
+const dateFmt = new Intl.DateTimeFormat("pl-PL", { day: "numeric", month: "long", year: "numeric" });
+const dateTimeFmt = new Intl.DateTimeFormat("pl-PL", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** "dzisiaj", "wczoraj", "5 dni temu", "3 tyg. temu", "4 mies. temu" */
+export function age(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (days <= 0) return "dzisiaj";
+  if (days === 1) return "wczoraj";
+  if (days < 14) return `${days} dni temu`;
+  if (days < 60) return `${Math.floor(days / 7)} tyg. temu`;
+  return `${Math.floor(days / 30)} mies. temu`;
+}
+
+export function date(iso: string | null | undefined, withTime = false): string {
+  if (!iso) return "–";
+  return (withTime ? dateTimeFmt : dateFmt).format(new Date(iso));
+}

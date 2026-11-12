@@ -76,12 +76,17 @@ class ManualListingIn(BaseModel):
     url: str | None = None
     location: str | None = None
     seller_name: str | None = None
+    posted_at: datetime | None = None
     photos: list[str] = Field(default_factory=list, max_length=30)
     params: dict[str, str] = Field(default_factory=dict)
 
 
 class AnswerIn(BaseModel):
     text: str
+
+
+class NotesIn(BaseModel):
+    text: str = Field("", max_length=5000)
 
 
 class QuestionStatusIn(BaseModel):

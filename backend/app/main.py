@@ -1,7 +1,7 @@
 import hashlib
 import logging
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
@@ -15,7 +15,7 @@ from app.knowledge.catalog import load_catalog
 from app.models import Assessment, Listing, ListingPhoto, Outcome, SellerAnswer, SellerQuestion
 from app.photos import PhotoError, download_photos, save_photo, storage
 from app.pipeline import ingest, process, run_scrape
-from app.schemas import AnswerIn, ManualListingIn, OutcomeIn, QuestionStatusIn, RawListing
+from app.schemas import AnswerIn, ManualListingIn, NotesIn, OutcomeIn, QuestionStatusIn, RawListing
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="I'll take care", version="0.1.0")
@@ -45,6 +45,7 @@ def _summary(listing: Listing) -> dict:
         "status": listing.status,
         "photo": f"/photos/{listing.stored_photos[0].id}" if listing.stored_photos else None,
         "model_key": d.model_key if d else None,
+        "family": d.family if d else None,
         "faults": d.faults if d else [],
         "icloud_lock": d.icloud_lock if d else "unknown",
         "verdict": a.verdict if a else None,
@@ -52,6 +53,7 @@ def _summary(listing: Listing) -> dict:
         "confidence": a.confidence if a else None,
         "expected_profit_min": a.expected_profit_min if a else None,
         "expected_profit_max": a.expected_profit_max if a else None,
+        "posted_at": listing.posted_at,
         "first_seen_at": listing.first_seen_at,
     }
 
@@ -74,6 +76,7 @@ def list_listings(
     session: SessionDep,
     verdict: str | None = None,
     difficulty: str | None = None,
+    sort: Literal["profit", "posted", "seen"] = "profit",
     limit: int = 50,
     offset: int = 0,
 ):
@@ -91,7 +94,12 @@ def list_listings(
         rows = [r for r in rows if r["verdict"] == verdict]
     if difficulty:
         rows = [r for r in rows if r["difficulty"] == difficulty]
-    rows.sort(key=lambda r: (r["expected_profit_max"] is None, -(r["expected_profit_max"] or 0)))
+    if sort == "profit":
+        rows.sort(key=lambda r: (r["expected_profit_max"] is None, -(r["expected_profit_max"] or 0)))
+    else:
+        # najnowsze pierwsze; ogłoszenia bez daty wystawienia na końcu
+        key = "posted_at" if sort == "posted" else "first_seen_at"
+        rows.sort(key=lambda r: (r[key] is None, -(r[key].timestamp() if r[key] else 0)))
     return {"total": len(rows), "items": rows[offset : offset + limit]}
 
 
@@ -102,6 +110,7 @@ def get_listing(listing_id: int, session: SessionDep):
     return {
         **_summary(listing),
         "description": listing.description,
+        "user_notes": listing.user_notes,
         "params": listing.params,
         "photos": listing.photos,  # linki źródłowe
         "stored_photos": [{"id": p.id, "url": f"/photos/{p.id}"} for p in listing.stored_photos],
@@ -142,6 +151,7 @@ def import_listing(body: ManualListingIn, session: SessionDep):
         price_pln=body.price_pln,
         location=body.location,
         seller_name=body.seller_name,
+        posted_at=body.posted_at,
         photos=body.photos,
         params=body.params,
     )
@@ -161,6 +171,16 @@ def add_answer(listing_id: int, body: AnswerIn, session: SessionDep):
         if q.status == "sent":
             q.status = "answered"
     session.flush()
+    process(session, listing)
+    session.commit()
+    return get_listing(listing_id, session)
+
+
+@app.put("/listings/{listing_id}/notes")
+def set_notes(listing_id: int, body: NotesIn, session: SessionDep):
+    """Uwagi kupującego (korekty błędnie odczytanych danych) → ponowna ocena."""
+    listing = _load(session, listing_id)
+    listing.user_notes = body.text.strip() or None
     process(session, listing)
     session.commit()
     return get_listing(listing_id, session)

@@ -102,6 +102,16 @@ def detect_faults(text: str, catalog: Catalog) -> list[str]:
     return found
 
 
+def detect_negated_faults(text: str, catalog: Catalog) -> list[str]:
+    """Usterki, o których tekst wyłącznie zaprzecza ("nie był zalany", "bez pęknięć matrycy")."""
+    negated = []
+    for fault in catalog.faults.values():
+        matches = [m for p in fault.patterns for m in p.finditer(text)]
+        if matches and all(_is_negated(text, m.start()) for m in matches):
+            negated.append(fault.key)
+    return negated
+
+
 def detect_powers_on(text: str, faults: list[str]) -> TriState:
     if "no_power" in faults:
         return "no"

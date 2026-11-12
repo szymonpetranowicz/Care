@@ -31,6 +31,7 @@ class Listing(Base):
     photos: Mapped[list] = mapped_column(JsonType, default=list)
     params: Mapped[dict] = mapped_column(JsonType, default=dict)  # parametry strukturalne ze źródła
     raw: Mapped[dict] = mapped_column(JsonType, default=dict)
+    user_notes: Mapped[str | None] = mapped_column(Text)  # korekty kupującego, ważniejsze od opisu
     content_hash: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(16), default="active")  # active | gone
     needs_processing: Mapped[bool] = mapped_column(Boolean, default=True)

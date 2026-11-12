@@ -64,3 +64,38 @@ def test_model_resolved_from_year_and_screen():
     assert d.model_key == "mbp_16_2019"
     assert d.ram_gb == 16
     assert d.storage_gb == 1024
+
+
+def _device(**kw):
+    from app.schemas import ExtractedDevice
+
+    base = {"family": "macbook_pro", "faults": ["liquid_damage", "no_power"], "powers_on": "no"}
+    return ExtractedDevice(**{**base, **kw})
+
+
+def test_notes_override_model_locks_and_negate_faults():
+    from app.extraction.notes import apply_user_notes
+
+    d = apply_user_notes(
+        _device(), "To model A2338. Nie był zalany, włącza się. Wylogowany z iCloud.", llm_faults=None
+    )
+    assert d.model_key == "mbp_13_m1_m2"
+    assert d.a_number == "A2338"
+    assert d.icloud_lock == "no"
+    assert d.powers_on == "yes"
+    assert "liquid_damage" not in d.faults
+    assert "no_power" not in d.faults
+
+
+def test_notes_add_fault_and_trust_llm_list():
+    from app.extraction.notes import apply_user_notes
+
+    d = apply_user_notes(_device(faults=["screen_broken"]), "Ekran cały, ale klawiatura nie działa.", ["keyboard"])
+    assert d.faults == ["keyboard"]
+
+
+def test_empty_notes_change_nothing():
+    from app.extraction.notes import apply_user_notes
+
+    dev = _device()
+    assert apply_user_notes(dev, "   ", None) == dev

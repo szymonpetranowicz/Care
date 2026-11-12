@@ -72,6 +72,7 @@ DATABASE_URL=postgresql+psycopg://care:<hasło>@127.0.0.1:5432/care .venv/Script
 | GET | `/listings/{id}` | szczegóły: urządzenie, oceny, pytania, historia cen |
 | POST | `/listings/import` | ręczne dodanie ogłoszenia (tytuł, opis, cena, url) |
 | POST | `/listings/{id}/answers` | wklejona odpowiedź sprzedającego → ponowna ocena |
+| PUT | `/listings/{id}/notes` | uwagi kupującego (korekty, ważniejsze od opisu) → ponowna ocena |
 | PATCH | `/questions/{id}` | status pytania (`sent`, `dismissed`, …) |
 | PUT | `/listings/{id}/outcome` | rzeczywisty wynik zakupu/naprawy |
 | POST | `/scrape/run` | jednorazowy przebieg scrapera |

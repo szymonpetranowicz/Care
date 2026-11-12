@@ -7,6 +7,7 @@ export function ImportForm({ onImported }: { onImported: (d: ListingDetail) => v
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [url, setUrl] = useState("");
+  const [posted, setPosted] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,6 +21,7 @@ export function ImportForm({ onImported }: { onImported: (d: ListingDetail) => v
         description: description.trim(),
         price_pln: price ? Number(price.replace(",", ".")) : null,
         url: url.trim() || null,
+        posted_at: posted ? new Date(`${posted}T12:00`).toISOString() : null,
       });
       onImported(d);
     } catch (err) {
@@ -42,6 +44,10 @@ export function ImportForm({ onImported }: { onImported: (d: ListingDetail) => v
           <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="850" />
         </label>
       </div>
+      <label>
+        Data dodania ogłoszenia
+        <input type="date" value={posted} onChange={(e) => setPosted(e.target.value)} />
+      </label>
       <label>
         Link do ogłoszenia
         <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.olx.pl/d/oferta/..." />

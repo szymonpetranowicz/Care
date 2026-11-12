@@ -1,7 +1,7 @@
 """Szkice wiadomości do sprzedającego. Aplikacja NIGDY nie wysyła ich sama – robi to użytkownik.
 
-Styl: krótko i naturalnie, jak zwykły kupujący na czacie. Sprzedający wie, o które ogłoszenie chodzi,
-więc nie powtarzamy tytułu i nie numerujemy pytań.
+Styl: krótko, konkretnie, ponumerowane pytania. Rozmowa na czacie zawsze dotyczy danego ogłoszenia,
+więc nie piszemy "w sprawie ogłoszenia..." ani nie powtarzamy tytułu.
 """
 
 QUESTIONS: dict[str, str] = {
@@ -16,7 +16,7 @@ QUESTIONS: dict[str, str] = {
 
 # Kolejność = ważność. Sprzedający często odpowiada tylko na pierwsze pytanie.
 PRIORITY = ["icloud_lock", "model", "powers_on", "fault_description", "liquid_details", "firmware_lock", "price"]
-MAX_QUESTIONS = 3
+MAX_QUESTIONS = 4
 
 
 def build_question(title: str, missing: list[str]) -> tuple[str, list[str]] | None:
@@ -24,5 +24,5 @@ def build_question(title: str, missing: list[str]) -> tuple[str, list[str]] | No
     fields = [f for f in PRIORITY if f in missing][:MAX_QUESTIONS]
     if not fields:
         return None
-    body = " ".join(QUESTIONS[f] for f in fields)
-    return f"Dzień dobry, {body[0].lower()}{body[1:]} Pozdrawiam", fields
+    lines = "\n".join(f"{i}. {QUESTIONS[f]}" for i, f in enumerate(fields, 1))
+    return f"Dzień dobry,\n{lines}\nPozdrawiam", fields
