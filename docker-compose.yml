@@ -45,6 +45,14 @@ services:
       - "${API_BIND:-0.0.0.0}:8000:8000"   # dostępne w sieci lokalnej
     restart: unless-stopped
 
+  web:
+    build: ./web
+    depends_on:
+      - api
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:8080:80"   # UI w sieci lokalnej
+    restart: unless-stopped
+
   # Cykliczny scraper – domyślnie wyłączony. Włączenie: docker compose --profile scraper up -d
   worker:
     build: ./backend

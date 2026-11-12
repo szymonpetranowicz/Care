@@ -102,6 +102,9 @@ def _sync_question(session: Session, listing: Listing, verdict: str, missing: li
             open_q.status = "dismissed"
         return
     text, fields = built
+    dismissed = {f for q in listing.questions if q.status == "dismissed" for f in q.fields}
+    if open_q is None and set(fields) <= dismissed:
+        return  # użytkownik już odrzucił pytanie o te same rzeczy – nie wracamy z nim
     if open_q is None:
         listing.questions.append(SellerQuestion(text=text, fields=fields))
     elif open_q.status == "draft":  # niewysłany szkic aktualizujemy, wysłanego nie ruszamy

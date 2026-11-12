@@ -2,6 +2,7 @@ import hashlib
 import logging
 from datetime import UTC, datetime
 from typing import Annotated
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from sqlalchemy import select, text
@@ -16,6 +17,12 @@ from app.schemas import AnswerIn, ManualListingIn, OutcomeIn, QuestionStatusIn, 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="I'll take care", version="0.1.0")
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+def normalize_url(url: str) -> str:
+    """Ten sam link z innymi parametrami śledzącymi to wciąż to samo ogłoszenie."""
+    parts = urlsplit(url.strip())
+    return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path.rstrip("/"), "", ""))
 
 
 def _latest(listing: Listing) -> Assessment | None:
@@ -114,16 +121,21 @@ def get_listing(listing_id: int, session: SessionDep):
 
 @app.post("/listings/import", status_code=201)
 def import_listing(body: ManualListingIn, session: SessionDep):
-    """Ręczne dodanie ogłoszenia (wklejony tytuł + opis). Działa dla dowolnego źródła."""
-    key = body.url or f"{body.title}\n{body.description}"
+    """Dodanie ogłoszenia ręcznie lub z rozszerzenia przeglądarki. Ponowne wysłanie tego samego linku
+    aktualizuje istniejący rekord (np. zmiana ceny)."""
+    url = normalize_url(body.url) if body.url else None
+    key = url or f"{body.title}\n{body.description}"
     raw = RawListing(
-        source="manual",
+        source=body.source,
         external_id=hashlib.sha256(key.encode("utf-8")).hexdigest()[:32],
-        url=body.url,
+        url=url,
         title=body.title,
         description=body.description,
         price_pln=body.price_pln,
         location=body.location,
+        seller_name=body.seller_name,
+        photos=body.photos,
+        params=body.params,
     )
     listing, _ = ingest(session, raw)
     session.flush()

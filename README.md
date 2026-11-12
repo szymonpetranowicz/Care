@@ -34,6 +34,22 @@ docker compose exec ollama ollama pull qwen3:14b
 - API + dokumentacja: http://localhost:8000/docs (w sieci lokalnej: `http://<ip-komputera>:8000/docs`)
 - Cykliczny scraper (domyślnie wyłączony): `docker compose --profile scraper up -d`
 
+- UI: http://localhost:8080 (w sieci lokalnej: `http://<ip-komputera>:8080`)
+
+### Rozszerzenie Chrome „I'll take care”
+
+Na stronie ogłoszenia OLX / Allegro / Allegro Lokalnie pojawia się przycisk **I'll take care**. Rozszerzenie
+czyta to, co widzisz na stronie (dane strukturalne schema.org, meta OpenGraph, heurystyki DOM), pokazuje
+edytowalny podgląd i wysyła go do Care. Wynik oceny i pytanie do sprzedającego pojawiają się od razu w panelu.
+
+Instalacja: `chrome://extensions` → włącz „Tryb dewelopera” → „Załaduj rozpakowane” → wskaż folder `extension/`.
+Adres API ustawisz po kliknięciu ikony rozszerzenia (domyślnie `http://localhost:8080/api`).
+
+Jeśli opis nie wczyta się automatycznie: zaznacz go myszką na stronie i kliknij przycisk ponownie.
+
+> Allegro wycofało wyszukiwanie ofert (`GET /offers/listing`) z publicznego API w 2026 r., a Allegro Lokalnie
+> nie ma publicznego API – dlatego oba serwisy obsługuje rozszerzenie, a nie adapter API.
+
 ### Rozwój lokalny (bez kontenera API)
 
 ```bash

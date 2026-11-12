@@ -69,11 +69,15 @@ class AssessmentResult(BaseModel):
 
 
 class ManualListingIn(BaseModel):
-    title: str
-    description: str = ""
-    price_pln: float | None = None
+    source: Literal["manual", "olx", "allegro", "allegro_lokalnie", "other"] = "manual"
+    title: str = Field(min_length=1, max_length=500)
+    description: str = Field("", max_length=20000)
+    price_pln: float | None = Field(None, ge=0)
     url: str | None = None
     location: str | None = None
+    seller_name: str | None = None
+    photos: list[str] = Field(default_factory=list, max_length=30)
+    params: dict[str, str] = Field(default_factory=dict)
 
 
 class AnswerIn(BaseModel):

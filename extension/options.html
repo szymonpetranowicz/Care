@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>I'll take care – ustawienia</title>
+    <style>
+      body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 16px; min-width: 340px; color: #1b1f24; }
+      h1 { font-size: 16px; margin: 0 0 12px; }
+      label { display: block; color: #6a7380; font-size: 12px; }
+      input { width: 100%; padding: 7px 9px; margin-top: 3px; border: 1px solid #d4d8de; border-radius: 7px; font: inherit; }
+      button { margin-top: 10px; padding: 7px 12px; border-radius: 7px; border: 1px solid #15803d; background: #15803d; color: #fff; cursor: pointer; font: inherit; }
+      .status { margin-top: 8px; font-size: 13px; }
+      .ok { color: #15803d; } .bad { color: #b91c1c; }
+      p.hint { color: #6a7380; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>I'll take care</h1>
+    <label>
+      Adres API Care
+      <input id="api" placeholder="http://localhost:8080/api" />
+    </label>
+    <p class="hint">Na tym samym komputerze: <code>http://localhost:8080/api</code>. Z innego komputera w sieci: <code>http://&lt;IP&gt;:8080/api</code>.</p>
+    <button id="save">Zapisz i sprawdź połączenie</button>
+    <div class="status" id="status"></div>
+    <script src="options.js"></script>
+  </body>
+</html>

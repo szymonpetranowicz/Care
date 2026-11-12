@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "I'll take care",
+  "version": "0.1.0",
+  "description": "Wysyła oglądane ogłoszenie uszkodzonego sprzętu Apple do lokalnej aplikacji Care i pokazuje ocenę opłacalności naprawy.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.olx.pl/*",
+        "https://allegro.pl/*",
+        "https://allegrolokalnie.pl/*"
+      ],
+      "js": ["extract.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html",
+  "action": { "default_title": "I'll take care – ustawienia", "default_popup": "options.html" }
+}
