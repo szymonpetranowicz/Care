@@ -86,6 +86,21 @@ function guessPrice() {
   return null;
 }
 
+const IMAGE_CDN = /(olxcdn\.com|olx\.cdn\.com|allegroimg\.com|allegrolokalnie\.pl)/i;
+
+/** Zdjęcia z galerii ogłoszenia: obrazki z CDN serwisu, z pominięciem miniaturek i ikon. */
+function galleryImages() {
+  const out = [];
+  for (const img of document.images) {
+    const src = img.currentSrc || img.src || img.getAttribute("data-src") || "";
+    if (!IMAGE_CDN.test(src)) continue;
+    if (img.closest("header, footer, nav, aside")) continue;
+    if (img.complete && img.naturalWidth && img.naturalWidth < 200) continue; // miniaturki, awatary
+    out.push(src);
+  }
+  return out;
+}
+
 function careExtract() {
   const product = jsonLdNodes().find((n) => isType(n, "Product"));
   let offer = product?.offers;
@@ -100,7 +115,9 @@ function careExtract() {
       ? selection
       : [ldDescription, domDescription].sort((a, b) => b.length - a.length)[0] || meta("og:description") || "";
 
-  const photos = [...new Set([...images(product?.image), ...images(meta("og:image"))])].slice(0, 20);
+  const photos = [
+    ...new Set([...images(product?.image), ...images(meta("og:image")), ...galleryImages()]),
+  ].slice(0, 20);
 
   return {
     source: careDetectSource(location.href) || "other",

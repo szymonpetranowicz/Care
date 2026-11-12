@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir .
 COPY alembic.ini ./
 COPY alembic ./alembic
 
-RUN useradd --create-home care
+RUN useradd --create-home care && mkdir -p /data/photos && chown -R care /data
 USER care
 
 EXPOSE 8000

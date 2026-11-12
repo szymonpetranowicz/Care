@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Names } from "../App";
-import { api } from "../api";
+import { api, assetUrl } from "../api";
 import { DIFFICULTY, MISSING, money, range, TRI, VERDICT } from "../labels";
 import type { ListingDetail, Question } from "../types";
 import { profitClass } from "./ListingList";
@@ -84,6 +84,16 @@ export function ListingDetailView({ id, names, onBack, onChanged }: Props) {
       </header>
 
       {error && <div className="banner error">{error}</div>}
+
+      {data.stored_photos.length > 0 && (
+        <div className="gallery">
+          {data.stored_photos.map((p) => (
+            <a key={p.id} href={assetUrl(p.url)} target="_blank" rel="noreferrer">
+              <img src={assetUrl(p.url)} alt="" loading="lazy" />
+            </a>
+          ))}
+        </div>
+      )}
 
       {a && (
         <section className="card">

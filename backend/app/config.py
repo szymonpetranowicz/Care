@@ -31,6 +31,9 @@ class Settings(BaseSettings):
         "mac mini uszkodzony",
     ]
 
+    # Zdjęcia (lokalny katalog; w kontenerze wolumen /data/photos)
+    photos_dir: str = "./data/photos"
+
     # Ekonomia
     hourly_rate_pln: float = 50.0
     shipping_cost_pln: float = 25.0

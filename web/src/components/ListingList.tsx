@@ -1,4 +1,5 @@
 import type { Names } from "../App";
+import { assetUrl } from "../api";
 import { DIFFICULTY, money, range, VERDICT } from "../labels";
 import type { ListingSummary } from "../types";
 
@@ -21,23 +22,36 @@ export function ListingList({ items, selected, onSelect, names }: Props) {
             className={`listing-row ${selected === item.id ? "selected" : ""}`}
             onClick={() => onSelect(item.id)}
           >
-            <div className="row-top">
-              <span className="row-title">{item.title}</span>
-              <span className="row-price">{money(item.price_pln)}</span>
-            </div>
-            <div className="row-meta">
-              {item.verdict && <span className={`badge v-${item.verdict}`}>{VERDICT[item.verdict]}</span>}
-              {item.difficulty && (
-                <span className={`badge d-${item.difficulty}`}>{DIFFICULTY[item.difficulty]}</span>
+            <div className="row-main">
+              {item.photo ? (
+                <img className="thumb" src={assetUrl(item.photo)} alt="" loading="lazy" />
+              ) : (
+                <div className="thumb empty-thumb" />
               )}
-              <span className="muted">{names.model(item.model_key)}</span>
-            </div>
-            <div className="row-bottom">
-              <span className="muted">Zysk:</span>{" "}
-              <span className={profitClass(item.expected_profit_min, item.expected_profit_max)}>
-                {range(item.expected_profit_min, item.expected_profit_max)}
-              </span>
-              {item.icloud_lock === "unknown" && <span className="warn-dot" title="Nieznany status iCloud">iCloud?</span>}
+              <div className="row-body">
+                <div className="row-top">
+                  <span className="row-title">{item.title}</span>
+                  <span className="row-price">{money(item.price_pln)}</span>
+                </div>
+                <div className="row-meta">
+                  {item.verdict && <span className={`badge v-${item.verdict}`}>{VERDICT[item.verdict]}</span>}
+                  {item.difficulty && (
+                    <span className={`badge d-${item.difficulty}`}>{DIFFICULTY[item.difficulty]}</span>
+                  )}
+                  <span className="muted">{names.model(item.model_key)}</span>
+                </div>
+                <div className="row-bottom">
+                  <span className="muted">Zysk:</span>{" "}
+                  <span className={profitClass(item.expected_profit_min, item.expected_profit_max)}>
+                    {range(item.expected_profit_min, item.expected_profit_max)}
+                  </span>
+                  {item.icloud_lock === "unknown" && (
+                    <span className="warn-dot" title="Nieznany status iCloud">
+                      iCloud?
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
           </button>
         </li>

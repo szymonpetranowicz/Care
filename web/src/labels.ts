@@ -36,5 +36,5 @@ export function money(v: number | null | undefined): string {
 
 export function range(min: number | null | undefined, max: number | null | undefined): string {
   if (min == null && max == null) return "–";
-  return `${pln.format(min ?? 0)} … ${pln.format(max ?? 0)} zł`;
+  return `${pln.format(min ?? 0)} – ${pln.format(max ?? 0)} zł`;
 }

@@ -36,10 +36,68 @@ async function importListing(payload) {
   return { ok: true, data: await res.json(), uiUrl: base.replace(/\/api$/, "/") };
 }
 
+/**
+ * Zdjęcia pobieramy w przeglądarce użytkownika (te same, które właśnie ogląda) i wysyłamy plikami do Care.
+ * Te, których przeglądarka nie zdoła pobrać, Care pobiera jednorazowo z linków.
+ */
+async function uploadPhotos(listingId, urls) {
+  const base = await apiBase();
+  const stats = { saved: 0, duplicate: 0, viaServer: 0, failed: 0 };
+  const fallback = [];
+
+  const one = async (url) => {
+    let blob;
+    try {
+      const res = await fetch(url, { credentials: "omit" });
+      if (!res.ok) throw new Error(String(res.status));
+      blob = await res.blob();
+    } catch {
+      fallback.push(url);
+      return;
+    }
+    const form = new FormData();
+    form.append("file", blob, "photo");
+    form.append("source_url", url);
+    try {
+      const res = await fetch(`${base}/listings/${listingId}/photos`, { method: "POST", body: form });
+      if (!res.ok) throw new Error(String(res.status));
+      const body = await res.json();
+      stats[body.duplicate ? "duplicate" : "saved"] += 1;
+    } catch {
+      stats.failed += 1;
+    }
+  };
+
+  // kilka naraz, żeby nie obciążać ani przeglądarki, ani serwisu
+  const queue = urls.slice(0, 20);
+  const workers = Array.from({ length: 3 }, async () => {
+    while (queue.length) await one(queue.shift());
+  });
+  await Promise.all(workers);
+
+  if (fallback.length) {
+    try {
+      await fetch(`${base}/listings/${listingId}/photos/fetch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ urls: fallback }),
+      });
+      stats.viaServer = fallback.length;
+    } catch {
+      stats.failed += fallback.length;
+    }
+  }
+  return stats;
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "import") {
     importListing(msg.payload).then(sendResponse);
     return true; // odpowiedź asynchroniczna
+  }
+  if (msg?.type === "photos") {
+    uploadPhotos(msg.listingId, msg.urls).then(sendResponse);
+    return true;
   }
   return false;
 });

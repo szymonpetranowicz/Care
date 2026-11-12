@@ -63,7 +63,8 @@
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const pln = (v) => (v == null ? "–" : `${Math.round(v).toLocaleString("pl-PL")} zł`);
+  const num = (v) => (v == null ? "?" : Math.round(v).toLocaleString("pl-PL"));
+  const range = (min, max) => (min == null && max == null ? "–" : `${num(min)} – ${num(max)} zł`);
 
   function showForm() {
     const d = careExtract();
@@ -109,7 +110,24 @@
         return;
       }
       showResult(res.data, res.uiUrl);
+      savePhotos(res.data.id, d.photos);
     };
+  }
+
+  async function savePhotos(listingId, urls) {
+    const line = panel.querySelector(".photos");
+    if (!line) return;
+    if (!urls.length) {
+      line.textContent = "Zdjęcia: nie znaleziono na stronie.";
+      return;
+    }
+    line.textContent = `Zdjęcia: zapisuję ${urls.length}…`;
+    const s = await chrome.runtime.sendMessage({ type: "photos", listingId, urls });
+    const parts = [`zapisane ${s.saved}`];
+    if (s.duplicate) parts.push(`już były ${s.duplicate}`);
+    if (s.viaServer) parts.push(`pobiera Care ${s.viaServer}`);
+    if (s.failed) parts.push(`błąd ${s.failed}`);
+    line.textContent = `Zdjęcia: ${parts.join(", ")}.`;
   }
 
   function showResult(d, uiUrl) {
@@ -121,7 +139,7 @@
         a
           ? `<span class="verdict v-${a.verdict}">${VERDICT[a.verdict] ?? a.verdict}</span>
         <div class="stats">
-          <div class="stat"><small>Oczekiwany zysk</small>${pln(a.expected_profit_min)} … ${pln(a.expected_profit_max)}</div>
+          <div class="stat"><small>Oczekiwany zysk</small>${range(a.expected_profit_min, a.expected_profit_max)}</div>
           <div class="stat"><small>Trudność</small>${DIFFICULTY[a.difficulty] ?? a.difficulty}</div>
           <div class="stat"><small>Szansa naprawy</small>${a.success_probability != null ? Math.round(a.success_probability * 100) + "%" : "–"}</div>
           <div class="stat"><small>Pewność oceny</small>${Math.round(a.confidence * 100)}%</div>
@@ -136,6 +154,7 @@
         <div class="row"><button class="b primary copy">Kopiuj pytanie</button></div>`
           : ""
       }
+      <p class="hint photos"></p>
       <div class="row">
         <a href="${esc(uiUrl)}#/listing/${d.id}" target="_blank" rel="noreferrer">Otwórz w Care ↗</a>
         <button class="b close">Zamknij</button>

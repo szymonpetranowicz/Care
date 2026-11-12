@@ -38,6 +38,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-care}:${POSTGRES_PASSWORD:-care}@db:5432/${POSTGRES_DB:-care}
       OLLAMA_URL: http://ollama:11434
+      PHOTOS_DIR: /data/photos
+    volumes:
+      - photos:/data/photos
     depends_on:
       db:
         condition: service_healthy
@@ -70,3 +73,4 @@ services:
 volumes:
   pgdata:
   ollama:
+  photos:

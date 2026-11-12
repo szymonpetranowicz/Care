@@ -2,6 +2,9 @@ import type { CatalogFault, CatalogModel, ListingDetail, ListingSummary, Outcome
 
 const BASE = "/api";
 
+/** Ścieżka zwracana przez API (np. "/photos/3") → adres dla przeglądarki. */
+export const assetUrl = (path: string) => BASE + path;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(BASE + path, {
     ...init,

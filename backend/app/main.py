@@ -4,13 +4,16 @@ from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import urlsplit, urlunsplit
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import SessionLocal, get_session
 from app.knowledge.catalog import load_catalog
-from app.models import Assessment, Listing, Outcome, SellerAnswer, SellerQuestion
+from app.models import Assessment, Listing, ListingPhoto, Outcome, SellerAnswer, SellerQuestion
+from app.photos import PhotoError, download_photos, save_photo, storage
 from app.pipeline import ingest, process, run_scrape
 from app.schemas import AnswerIn, ManualListingIn, OutcomeIn, QuestionStatusIn, RawListing
 
@@ -40,7 +43,7 @@ def _summary(listing: Listing) -> dict:
         "price_pln": float(listing.price_pln) if listing.price_pln is not None else None,
         "location": listing.location,
         "status": listing.status,
-        "photo": listing.photos[0] if listing.photos else None,
+        "photo": f"/photos/{listing.stored_photos[0].id}" if listing.stored_photos else None,
         "model_key": d.model_key if d else None,
         "faults": d.faults if d else [],
         "icloud_lock": d.icloud_lock if d else "unknown",
@@ -77,7 +80,11 @@ def list_listings(
     listings = session.scalars(
         select(Listing)
         .where(Listing.status == "active")
-        .options(selectinload(Listing.assessments), selectinload(Listing.device))
+        .options(
+            selectinload(Listing.assessments),
+            selectinload(Listing.device),
+            selectinload(Listing.stored_photos),
+        )
     ).all()
     rows = [_summary(item) for item in listings]
     if verdict:
@@ -96,7 +103,8 @@ def get_listing(listing_id: int, session: SessionDep):
         **_summary(listing),
         "description": listing.description,
         "params": listing.params,
-        "photos": listing.photos,
+        "photos": listing.photos,  # linki źródłowe
+        "stored_photos": [{"id": p.id, "url": f"/photos/{p.id}"} for p in listing.stored_photos],
         "seller_name": listing.seller_name,
         "device": {c.name: getattr(d, c.name) for c in d.__table__.columns} if d else None,
         "assessments": [
@@ -211,3 +219,48 @@ def catalog_faults():
         {"key": f.key, "name": f.name, "difficulty": f.difficulty, "success": f.success}
         for f in load_catalog().faults.values()
     ]
+
+
+class PhotoUrlsIn(BaseModel):
+    urls: list[str] = Field(max_length=30)
+
+
+@app.post("/listings/{listing_id}/photos", status_code=201)
+def upload_photo(
+    listing_id: int,
+    session: SessionDep,
+    file: Annotated[UploadFile, File()],
+    source_url: Annotated[str | None, Form()] = None,
+):
+    """Zdjęcie pobrane przez rozszerzenie w przeglądarce użytkownika."""
+    _load(session, listing_id)
+    data = file.file.read(10 * 1024 * 1024 + 1)
+    try:
+        photo = save_photo(session, listing_id, data, source_url)
+    except PhotoError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    session.commit()
+    if photo is None:
+        return {"duplicate": True}
+    return {"id": photo.id, "url": f"/photos/{photo.id}"}
+
+
+@app.post("/listings/{listing_id}/photos/fetch", status_code=202)
+def fetch_photos(listing_id: int, body: PhotoUrlsIn, background: BackgroundTasks, session: SessionDep):
+    """Awaryjne pobranie zdjęć z linków (gdy przeglądarka nie mogła ich pobrać)."""
+    _load(session, listing_id)
+    background.add_task(download_photos, SessionLocal, listing_id, body.urls)
+    return {"status": "started", "count": len(body.urls)}
+
+
+@app.get("/photos/{photo_id}")
+def get_photo(photo_id: int, session: SessionDep):
+    photo = session.get(ListingPhoto, photo_id)
+    if photo is None:
+        raise HTTPException(404, "Nie ma takiego zdjęcia")
+    path = storage().path(photo.storage_key)
+    if not path.is_file():
+        raise HTTPException(404, "Brak pliku zdjęcia")
+    return FileResponse(
+        path, media_type=photo.content_type, headers={"Cache-Control": "public, max-age=31536000, immutable"}
+    )

@@ -86,6 +86,7 @@ export interface ListingDetail extends ListingSummary {
   description: string;
   params: Record<string, string>;
   photos: string[];
+  stored_photos: { id: number; url: string }[];
   seller_name: string | null;
   device: Device | null;
   assessments: Assessment[];

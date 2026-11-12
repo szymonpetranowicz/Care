@@ -47,6 +47,10 @@ Adres API ustawisz po kliknięciu ikony rozszerzenia (domyślnie `http://localho
 
 Jeśli opis nie wczyta się automatycznie: zaznacz go myszką na stronie i kliknij przycisk ponownie.
 
+Zdjęcia: rozszerzenie pobiera je w przeglądarce i wysyła plikami do Care (wolumen `photos`, deduplikacja
+po SHA-256, max 30 na ogłoszenie, 10 MB na plik). Tylko jeśli przeglądarka nie zdoła pobrać zdjęcia,
+Care pobiera je jednorazowo z linku. Ponowne kliknięcie na tym samym ogłoszeniu uzupełnia brakujące zdjęcia.
+
 > Allegro wycofało wyszukiwanie ofert (`GET /offers/listing`) z publicznego API w 2026 r., a Allegro Lokalnie
 > nie ma publicznego API – dlatego oba serwisy obsługuje rozszerzenie, a nie adapter API.
 

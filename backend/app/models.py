@@ -40,6 +40,9 @@ class Listing(Base):
 
     device: Mapped["Device | None"] = relationship(back_populates="listing", cascade="all, delete-orphan")
     snapshots: Mapped[list["ListingSnapshot"]] = relationship(cascade="all, delete-orphan")
+    stored_photos: Mapped[list["ListingPhoto"]] = relationship(
+        cascade="all, delete-orphan", order_by="ListingPhoto.position"
+    )
     assessments: Mapped[list["Assessment"]] = relationship(
         cascade="all, delete-orphan", order_by="Assessment.created_at.desc()"
     )
@@ -50,6 +53,23 @@ class Listing(Base):
         cascade="all, delete-orphan", order_by="SellerAnswer.created_at"
     )
     outcome: Mapped["Outcome | None"] = relationship(cascade="all, delete-orphan")
+
+
+class ListingPhoto(Base):
+    """Zdjęcie zapisane lokalnie (kopia na wypadek usunięcia ogłoszenia; później analiza obrazu)."""
+
+    __tablename__ = "listing_photos"
+    __table_args__ = (UniqueConstraint("listing_id", "sha256"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(default=0)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    storage_key: Mapped[str] = mapped_column(String(128))
+    content_type: Mapped[str] = mapped_column(String(32))
+    size_bytes: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ListingSnapshot(Base):
