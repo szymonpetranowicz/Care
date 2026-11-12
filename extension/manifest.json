@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "I'll take care",
-  "version": "0.2.0",
+  "version": "0.8.0",
   "description": "Wysyła oglądane ogłoszenie uszkodzonego sprzętu Apple do lokalnej aplikacji Care i pokazuje ocenę opłacalności naprawy.",
   "permissions": [
     "storage"
@@ -32,6 +32,7 @@
       ],
       "js": [
         "extract.js",
+        "results.js",
         "content.js"
       ],
       "run_at": "document_idle"

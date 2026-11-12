@@ -6,12 +6,14 @@
     <style>
       body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 16px; min-width: 340px; color: #1b1f24; }
       h1 { font-size: 16px; margin: 0 0 12px; }
-      label { display: block; color: #6a7380; font-size: 12px; }
+      label { display: block; color: #6a7380; font-size: 12px; margin-bottom: 8px; }
       input { width: 100%; padding: 7px 9px; margin-top: 3px; border: 1px solid #d4d8de; border-radius: 7px; font: inherit; }
       button { margin-top: 10px; padding: 7px 12px; border-radius: 7px; border: 1px solid #15803d; background: #15803d; color: #fff; cursor: pointer; font: inherit; }
       .status { margin-top: 8px; font-size: 13px; }
       .ok { color: #15803d; } .bad { color: #b91c1c; }
       p.hint { color: #6a7380; font-size: 12px; }
+      label.check { display: flex; gap: 8px; align-items: flex-start; color: #1b1f24; font-size: 13px; margin-top: 4px; }
+      label.check input { width: auto; margin-top: 3px; }
     </style>
   </head>
   <body>
@@ -21,6 +23,28 @@
       <input id="api" placeholder="http://localhost:8080/api" />
     </label>
     <p class="hint">Na tym samym komputerze: <code>http://localhost:8080/api</code>. Z innego komputera w sieci: <code>http://&lt;IP&gt;:8080/api</code>.</p>
+    <label>
+      Użytkownik
+      <input id="user" placeholder="care" autocomplete="username" />
+    </label>
+    <label>
+      Hasło (CARE_PASSWORD z pliku .env; puste, jeśli Care działa bez hasła)
+      <input id="pass" type="password" autocomplete="current-password" />
+    </label>
+    <label class="check">
+      <input id="auto" type="checkbox" />
+      <span>
+        <strong>Dodawaj automatycznie</strong> – przy otwarciu ogłoszenia, które wygląda na uszkodzonego Maca.
+        Inne dodasz przyciskiem.
+      </span>
+    </label>
+    <label class="check">
+      <input id="collect" type="checkbox" />
+      <span>
+        <strong>Zbieraj nowe z wyników wyszukiwania</strong> – Maki widoczne na otwartej liście wyników trafiają
+        do kolejki „Nowe w wynikach” w Care (tylko tytuł, cena, link).
+      </span>
+    </label>
     <button id="save">Zapisz i sprawdź połączenie</button>
     <div class="status" id="status"></div>
     <script src="options.js"></script>

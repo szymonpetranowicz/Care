@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, type SortKey } from "./api";
+import { api, type SortKey, type StatusView } from "./api";
 import { ImportForm } from "./components/ImportForm";
 import { ListingDetailView } from "./components/ListingDetail";
+import { DonorPanel } from "./components/DonorPanel";
 import { FilterPanel } from "./components/FilterPanel";
 import { ListingList } from "./components/ListingList";
+import { PendingList } from "./components/PendingList";
+import { ReferencePrices } from "./components/ReferencePrices";
 import { applyFilters, type Filters, loadFilters, saveFilters } from "./filters";
 import { VERDICT } from "./labels";
 import type { ListingSummary, Verdict } from "./types";
@@ -14,6 +17,16 @@ export interface Names {
 }
 
 const FILTERS: (Verdict | "all")[] = ["all", "buy", "maybe", "ask", "donor", "skip"];
+type View = StatusView | "pending";
+
+const VIEWS: [StatusView, string][] = [
+  ["active", "Aktywne"],
+  ["favorites", "★ Ulubione"],
+  ["bought", "Kupione"],
+  ["archived", "Archiwum"],
+];
+
+const viewFromHash = (): View => (window.location.hash.startsWith("#/pending") ? "pending" : "active");
 
 function idFromHash(): number | null {
   const m = window.location.hash.match(/^#\/listing\/(\d+)/);
@@ -25,8 +38,17 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Verdict | "all">("all");
   const [sort, setSort] = useState<SortKey>("profit");
+  const [view, setViewState] = useState<View>(viewFromHash);
+  const [pendingCount, setPendingCount] = useState(0);
+  const setView = (v: View) => {
+    setViewState(v);
+    if (v === "pending") window.location.hash = "#/pending";
+    else if (window.location.hash.startsWith("#/pending")) window.location.hash = "";
+  };
+  const [showRefs, setShowRefs] = useState(false);
   const [filters, setFiltersState] = useState<Filters>(loadFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [version, setVersion] = useState(0);
   const setFilters = (f: Filters) => {
     setFiltersState(f);
     saveFilters(f);
@@ -36,19 +58,39 @@ export function App() {
   const [models, setModels] = useState<Record<string, string>>({});
   const [faults, setFaults] = useState<Record<string, string>>({});
 
+  const refreshPendingCount = useCallback(() => {
+    api
+      .pending()
+      .then((d) => setPendingCount(d.total))
+      .catch(() => {});
+  }, []);
+
   const refresh = useCallback(async () => {
+    refreshPendingCount();
+    if (view === "pending") return;
     try {
-      const data = await api.listings(sort);
+      const data = await api.listings(sort, view);
       setItems(data.items);
       setError(null);
     } catch (e) {
       setError(`Nie można połączyć się z API: ${(e as Error).message}`);
     }
-  }, [sort]);
+  }, [sort, view, refreshPendingCount]);
 
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Po powrocie z karty OLX/Allegro (rozszerzenie mogło coś dodać) – odśwież listę i licznik
+  useEffect(() => {
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    const timer = setInterval(refreshPendingCount, 60_000);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      clearInterval(timer);
+    };
+  }, [refresh, refreshPendingCount]);
 
   useEffect(() => {
     api
@@ -59,7 +101,10 @@ export function App() {
       .faults()
       .then((f) => setFaults(Object.fromEntries(f.map((x) => [x.key, x.name]))))
       .catch(() => {});
-    const onHash = () => setSelected(idFromHash());
+    const onHash = () => {
+      setSelected(idFromHash());
+      if (window.location.hash.startsWith("#/pending")) setViewState("pending");
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -88,15 +133,33 @@ export function App() {
     setSelected(id);
   };
 
+  // Otwarte ogłoszenie oznaczamy jako sprawdzone (w bazie – widać to też na innych urządzeniach)
+  useEffect(() => {
+    if (!selected) return;
+    api
+      .markViewed(selected)
+      .then(({ viewed_at }) =>
+        setItems((list) =>
+          list.map((i) => (i.id === selected ? { ...i, viewed_at, changed_since_view: false } : i)),
+        ),
+      )
+      .catch(() => {});
+  }, [selected]);
+
   return (
     <div className={`app ${selected ? "has-selection" : ""}`}>
       <header className="topbar">
         <h1>
           I'll take care <span className="muted">· naprawy Apple</span>
         </h1>
-        <button className="primary" onClick={() => setShowImport((v) => !v)}>
-          {showImport ? "Zamknij" : "+ Dodaj ogłoszenie"}
-        </button>
+        <div className="topbar-actions">
+          <button className={showRefs ? "active" : ""} onClick={() => setShowRefs((v) => !v)}>
+            {showRefs ? "Zamknij ceny" : "Ceny rynkowe"}
+          </button>
+          <button className="primary" onClick={() => setShowImport((v) => !v)}>
+            {showImport ? "Zamknij" : "+ Dodaj ogłoszenie"}
+          </button>
+        </div>
       </header>
 
       {showImport && (
@@ -109,10 +172,30 @@ export function App() {
         />
       )}
 
+      {showRefs && <ReferencePrices />}
+
       {error && <div className="banner error">{error}</div>}
 
       <main className="layout">
         <section className="list-pane">
+          <nav className="views">
+            {VIEWS.map(([v, label]) => (
+              <button key={v} className={`tab ${view === v ? "active" : ""}`} onClick={() => setView(v)}>
+                {label}
+              </button>
+            ))}
+            <button
+              className={`tab ${view === "pending" ? "active" : ""}`}
+              onClick={() => setView("pending")}
+              title="Ogłoszenia z otwieranych list wyników, których jeszcze nie ma w Care"
+            >
+              Nowe{pendingCount > 0 && <span className="count">{pendingCount}</span>}
+            </button>
+          </nav>
+          {view === "pending" ? (
+            <PendingList onCount={setPendingCount} />
+          ) : (
+          <>
           <FilterPanel
             value={filters}
             onChange={setFilters}
@@ -134,17 +217,54 @@ export function App() {
               Sortuj:
               <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
                 <option value="profit">potencjalny zysk</option>
+                <option value="easy">najłatwiejsze naprawy</option>
                 <option value="posted">najnowsze ogłoszenia</option>
                 <option value="seen">ostatnio dodane do Care</option>
               </select>
             </label>
           </div>
-          <ListingList items={visible} selected={selected} onSelect={open} names={names} />
+          <ListingList
+            items={visible}
+            selected={selected}
+            onSelect={open}
+            names={names}
+            onFavorite={async (id, fav) => {
+              setItems((list) => list.map((i) => (i.id === id ? { ...i, favorite: fav } : i)));
+              try {
+                await api.setFavorite(id, fav);
+                setVersion((v) => v + 1);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+              refresh();
+            }}
+          />
+          </>
+          )}
         </section>
 
-        <section className="detail-pane">
+        <section className="main-pane">
           {selected ? (
-            <ListingDetailView id={selected} names={names} onBack={() => open(null)} onChanged={refresh} />
+            <>
+              <div className="detail-pane">
+                <ListingDetailView
+                  id={selected}
+                  names={names}
+                  onBack={() => open(null)}
+                  onChanged={() => {
+                    refresh();
+                    setVersion((v) => v + 1);
+                  }}
+                  onDeleted={() => {
+                    refresh();
+                    open(null);
+                  }}
+                />
+              </div>
+              <aside className="donor-pane">
+                <DonorPanel id={selected} version={version} onSelect={open} />
+              </aside>
+            </>
           ) : (
             <div className="empty">
               <p>Wybierz ogłoszenie z listy albo dodaj nowe.</p>

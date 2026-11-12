@@ -7,6 +7,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from app.config import get_settings
+from app.extraction.rules import mentions_lock
 from app.knowledge.catalog import load_catalog
 from app.schemas import ExtractedDevice, TriState
 
@@ -79,8 +80,25 @@ def extract_with_llm(text: str) -> LlmExtraction | None:
         return None
 
 
-def merge(rules: ExtractedDevice, llm: LlmExtraction | None) -> ExtractedDevice:
-    """Reguły są twarde dla wzorców jednoznacznych (numer A, płyty), LLM uzupełnia resztę.
+def merge_lock(rules: TriState, llm: TriState) -> TriState:
+    """Reguły opierają się na konkretnym zdaniu z ogłoszenia, LLM bywa nadgorliwy.
+
+    - reguły coś wiedzą, LLM się zgadza albo nie wie → reguły,
+    - reguły nie wiedzą → LLM,
+    - sprzeczność "tak" (reguły) vs "nie" (LLM) → "tak" (ostrożnie),
+    - sprzeczność "nie" (reguły) vs "tak" (LLM) → "unknown": nie zgadujemy, aplikacja dopyta sprzedającego.
+    """
+    if rules == "unknown":
+        return llm
+    if llm in ("unknown", rules):
+        return rules
+    return "yes" if rules == "yes" else "unknown"
+
+
+def merge(rules: ExtractedDevice, llm: LlmExtraction | None, text: str | None = None) -> ExtractedDevice:
+    """`text` – tekst, który widział LLM; służy do odrzucenia blokad "wymyślonych" przy braku wzmianki.
+
+Reguły są twarde dla wzorców jednoznacznych (numer A, płyty), LLM uzupełnia resztę.
 
     Przy sprzeczności w blokadach wygrywa ostrożniejsza odpowiedź.
     """
@@ -94,17 +112,25 @@ def merge(rules: ExtractedDevice, llm: LlmExtraction | None) -> ExtractedDevice:
         if catalog.by_a_number(a):  # akceptujemy tylko numery, które znamy – chroni przed halucynacją
             merged.a_number = a
             merged.model_key = catalog.by_a_number(a).key
+            merged.model_guessed = False
     for f in ("family", "year", "chip", "screen_inches", "ram_gb", "storage_gb"):
         if getattr(merged, f) is None and getattr(llm, f) is not None:
             setattr(merged, f, getattr(llm, f))
-    if merged.model_key is None:
+    if merged.model_key is None or merged.model_guessed:
+        # LLM mógł dopowiedzieć rozmiar / rok / chip – próbujemy najpierw dokładnie, potem przybliżenie
         model = catalog.resolve(merged.family, merged.year, merged.chip, merged.screen_inches)
         if model:
-            merged.model_key = model.key
+            merged.model_key, merged.model_guessed = model.key, False
+        elif merged.model_key is None:
+            model = catalog.resolve(merged.family, merged.year, merged.chip, merged.screen_inches, guess=True)
+            if model:
+                merged.model_key, merged.model_guessed = model.key, True
 
     for f in ("icloud_lock", "mdm_lock", "firmware_lock"):
-        r, l_ = getattr(rules, f), getattr(llm, f)
-        setattr(merged, f, "yes" if "yes" in (r, l_) else r if r != "unknown" else l_)
+        llm_value = getattr(llm, f)
+        if text is not None and not mentions_lock(text, f):
+            llm_value = "unknown"  # ogłoszenie nic o tym nie mówi – LLM zgadywał
+        setattr(merged, f, merge_lock(getattr(rules, f), llm_value))
 
     if merged.powers_on == "unknown":
         merged.powers_on = llm.powers_on

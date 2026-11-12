@@ -9,6 +9,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-care}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    mem_limit: 1g
     ports:
       - "127.0.0.1:5432:5432"   # tylko lokalnie – do narzędzi i migracji z hosta
     healthcheck:
@@ -19,10 +20,19 @@ services:
 
   ollama:
     image: ollama/ollama:latest
+    environment:
+      # Pamięć: jeden model naraz, szybkie zwalnianie, mniejszy cache kontekstu
+      OLLAMA_MAX_LOADED_MODELS: 1
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-2m}
+      OLLAMA_FLASH_ATTENTION: 1
+      OLLAMA_KV_CACHE_TYPE: q8_0
     volumes:
       - ollama:/root/.ollama
     ports:
       - "127.0.0.1:11434:11434"
+    # Modele działają na GPU – RAM potrzebny tylko na ładowanie; limit zmusza do zwalniania cache plików
+    mem_limit: ${OLLAMA_MEM_LIMIT:-6g}
     deploy:
       resources:
         reservations:
@@ -41,15 +51,21 @@ services:
       PHOTOS_DIR: /data/photos
     volumes:
       - photos:/data/photos
+    mem_limit: 1g
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "${API_BIND:-0.0.0.0}:8000:8000"   # dostępne w sieci lokalnej
+      # API bezpośrednio tylko z tego komputera; z sieci lokalnej przez UI (nginx, /api) – tam działa hasło
+      - "${API_BIND:-127.0.0.1}:8000:8000"
     restart: unless-stopped
 
   web:
     build: ./web
+    environment:
+      CARE_USER: ${CARE_USER:-care}
+      CARE_PASSWORD: ${CARE_PASSWORD:-}
+    mem_limit: 128m
     depends_on:
       - api
     ports:
@@ -68,6 +84,27 @@ services:
       api:
         condition: service_started
     profiles: ["scraper"]
+    restart: unless-stopped
+
+  # Kopia zapasowa: zrzut bazy co 24 h + kopia zdjęć do ./backups (na dysku komputera, poza Dockerem)
+  backup:
+    image: pgvector/pgvector:pg17
+    entrypoint: ["sh", "/backup.sh", "loop"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-care}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-care}
+      PGDATABASE: ${POSTGRES_DB:-care}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - photos:/photos:ro
+    mem_limit: 512m
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

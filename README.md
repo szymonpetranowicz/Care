@@ -22,6 +22,13 @@ Wyszukiwanie i ocena uszkodzonego sprzętu Apple pod kątem opłacalności i tru
 - **Baza wiedzy** – `backend/app/knowledge/models.yaml` (modele, numery A, widełki cen) i `faults.yaml`
   (usterki, wzorce, trudność, koszty). **Ceny są wstępne – do kalibracji.**
 - **Pytania do sprzedającego** są tylko szkicami. Aplikacja niczego nie wysyła sama.
+- **Konfiguracja** – ceny w katalogu dotyczą konfiguracji bazowej (`base: [RAM, dysk]`); każde podwojenie
+  RAM to +8%, dysku +5% (limit −25% … +40%) – `backend/app/pricing.py`.
+- **Ceny rynkowe** – przycisk „Sprawny – zapisz cenę” w rozszerzeniu zapisuje cenę sprawnego egzemplarza
+  (przeliczoną do konfiguracji bazowej). Od 3 cen dla modelu wycena korzysta z rynku (kwartyle) zamiast katalogu.
+- **Analiza zdjęć** – lokalny model wizyjny (`qwen2.5vl:7b`) odczytuje numer A ze spodu obudowy i wskazuje
+  widoczne uszkodzenia. Uruchamiana przyciskiem „Analizuj zdjęcia” w karcie ogłoszenia.
+- **Statusy** – aktywne / kupione (zostają w bazie jako dawcy części) / archiwum; ogłoszenie można też usunąć.
 
 ## Uruchomienie
 
@@ -29,12 +36,31 @@ Wyszukiwanie i ocena uszkodzonego sprzętu Apple pod kątem opłacalności i tru
 cp .env.example .env              # ustaw hasło do bazy
 docker compose up -d --build      # db + ollama + api
 docker compose exec ollama ollama pull qwen3:14b
+docker compose exec ollama ollama pull qwen2.5vl:7b   # analiza zdjęć (opcjonalnie)
 ```
 
-- API + dokumentacja: http://localhost:8000/docs (w sieci lokalnej: `http://<ip-komputera>:8000/docs`)
+- UI: http://localhost:8080 (w sieci lokalnej: `http://<ip-komputera>:8080`) – API pod `/api`
+- API + dokumentacja bezpośrednio: http://localhost:8000/docs (**tylko z tego komputera**, `API_BIND=127.0.0.1`)
 - Cykliczny scraper (domyślnie wyłączony): `docker compose --profile scraper up -d`
 
-- UI: http://localhost:8080 (w sieci lokalnej: `http://<ip-komputera>:8080`)
+### Hasło w sieci lokalnej
+
+Ustaw `CARE_PASSWORD` (i opcjonalnie `CARE_USER`, domyślnie `care`) w `.env` i zrestartuj `web`
+(`docker compose up -d web`). Cały UI i API przez port 8080 wymagają wtedy logowania (HTTP Basic).
+To samo hasło wpisz w ustawieniach rozszerzenia. Puste `CARE_PASSWORD` = dostęp bez hasła.
+Uwaga: HTTP Basic bez HTTPS chroni przed przypadkowym dostępem w domowej sieci, nie przed podsłuchem.
+
+### Kopie zapasowe
+
+Kontener `backup` co 24 h zapisuje zrzut bazy do `backups/db/care-<data>.dump` (trzyma 14 dni,
+`BACKUP_KEEP_DAYS`) i dokopiowuje nowe zdjęcia do `backups/photos/`. Folder `backups/` warto
+synchronizować na inny dysk / do chmury.
+
+```bash
+docker compose exec backup sh /backup.sh once                      # kopia teraz
+docker compose exec backup pg_restore --clean --if-exists -d care /backups/db/care-RRRR-MM-DD_GGMM.dump
+```
+Przywrócenie zdjęć: skopiuj zawartość `backups/photos/` do wolumenu `photos` (np. `docker compose cp`).
 
 ### Rozszerzenie Chrome „I'll take care”
 
@@ -44,6 +70,17 @@ edytowalny podgląd i wysyła go do Care. Wynik oceny i pytanie do sprzedająceg
 
 Instalacja: `chrome://extensions` → włącz „Tryb dewelopera” → „Załaduj rozpakowane” → wskaż folder `extension/`.
 Adres API ustawisz po kliknięciu ikony rozszerzenia (domyślnie `http://localhost:8080/api`).
+
+**Automatyczne dodawanie** (ustawienia rozszerzenia, domyślnie wyłączone): przy otwarciu ogłoszenia
+rozszerzenie samo wysyła je do Care – ale nowe ogłoszenie trafia do bazy tylko, jeśli wygląda na uszkodzony
+komputer Apple (rodzina w tytule + oznaki usterki) i nie jest skupem. Znane ogłoszenia są odświeżane
+(cena, data), a analiza LLM uruchamia się tylko przy zmianie treści. Wynik pokazuje znacznik obok przycisku.
+Rozszerzenie czyta wyłącznie stronę otwartą przez użytkownika – nie otwiera ogłoszeń samo.
+
+**Nowe w wynikach** (domyślnie włączone): na otwartej liście wyników wyszukiwania rozszerzenie odczytuje
+widoczne kafelki (tytuł, cena, miniatura, link – także dociągane przy przewijaniu) i wysyła Maki, których nie ma
+jeszcze w Care, do kolejki „Nowe w wynikach” (`/pending`). Skup i inne marki są pomijane. Otwarcie ogłoszenia
+z kolejki dodaje je do Care i usuwa z kolejki.
 
 Jeśli opis nie wczyta się automatycznie: zaznacz go myszką na stronie i kliknij przycisk ponownie.
 
@@ -68,11 +105,16 @@ DATABASE_URL=postgresql+psycopg://care:<hasło>@127.0.0.1:5432/care .venv/Script
 
 | Metoda | Ścieżka | Opis |
 |---|---|---|
-| GET | `/listings?verdict=buy` | lista ogłoszeń posortowana po potencjalnym zysku |
+| GET | `/listings?status=active&sort=profit` | lista ogłoszeń (`status`: active / bought / archived / all) |
 | GET | `/listings/{id}` | szczegóły: urządzenie, oceny, pytania, historia cen |
 | POST | `/listings/import` | ręczne dodanie ogłoszenia (tytuł, opis, cena, url) |
+| PATCH | `/listings/{id}` | status: `active`, `bought`, `archived` |
+| DELETE | `/listings/{id}` | trwałe usunięcie (ze zdjęciami) |
+| POST | `/listings/{id}/vision` | analiza zdjęć modelem wizyjnym → ponowna ocena |
+| GET/POST | `/reference-prices` | ceny sprawnych egzemplarzy (kalibracja wycen) |
 | POST | `/listings/{id}/answers` | wklejona odpowiedź sprzedającego → ponowna ocena |
 | PUT | `/listings/{id}/notes` | uwagi kupującego (korekty, ważniejsze od opisu) → ponowna ocena |
+| GET | `/listings/{id}/donors` | dawcy części z bazy dla egzemplarza + komu on sam może być dawcą |
 | PATCH | `/questions/{id}` | status pytania (`sent`, `dismissed`, …) |
 | PUT | `/listings/{id}/outcome` | rzeczywisty wynik zakupu/naprawy |
 | POST | `/scrape/run` | jednorazowy przebieg scrapera |
@@ -93,8 +135,16 @@ backend/app/
 
 1. ~~Backend: ingest, ekstrakcja, ocena, pytania, pętla zwrotna~~
 2. UI (React) – lista, karta egzemplarza, kopiowanie pytań, wpisywanie odpowiedzi i wyników
-3. Kalibracja cen na realnych ogłoszeniach; ceny referencyjne sprawnych egzemplarzy
+3. ~~Ceny referencyjne sprawnych egzemplarzy~~, ~~korekta za konfigurację~~, ~~analiza zdjęć~~
 4. Macierz kompatybilności części + wyszukiwanie dawców
 5. Model ML na danych z `outcomes` (gdy będzie ~100+ rekordów)
 6. Asystent naprawy (RAG na pgvector)
 7. Kolejne źródła (Allegro, Vinted, Aukro, eBay), zdjęcia w S3/MinIO
+
+## Zużycie pamięci
+
+Modele działają na GPU (qwen3:14b ≈ 9,3 GB VRAM), w RAM-ie zostaje ok. 1,5 GB. Ollama ładuje jeden model
+naraz i zwalnia go po 2 min bezczynności (`OLLAMA_KEEP_ALIVE`). Kontenery mają limity pamięci
+(`docker-compose.yml`). Docker Desktop na Windows domyślnie rezerwuje do połowy RAM i nie oddaje cache plików –
+limit i oddawanie pamięci ustawia `%USERPROFILE%\.wslconfig` (`memory=12GB`, `autoMemoryReclaim=dropCache`),
+aktywny po `wsl --shutdown` i ponownym uruchomieniu Docker Desktop.

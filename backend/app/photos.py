@@ -38,6 +38,7 @@ class PhotoError(ValueError):
 class Storage(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
     def path(self, key: str) -> Path: ...
+    def delete(self, key: str) -> None: ...
 
 
 class LocalStorage:
@@ -52,6 +53,9 @@ class LocalStorage:
 
     def path(self, key: str) -> Path:
         return self.root / key
+
+    def delete(self, key: str) -> None:
+        self.path(key).unlink(missing_ok=True)
 
 
 _storage: Storage | None = None

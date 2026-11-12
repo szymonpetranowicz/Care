@@ -8,11 +8,27 @@ async function apiBase() {
   return apiUrl.replace(/\/+$/, "");
 }
 
-async function importListing(payload) {
+/** Nagłówek HTTP Basic, gdy w ustawieniach jest hasło (Care za hasłem w sieci lokalnej). */
+async function authHeaders() {
+  const { authUser, authPass } = await chrome.storage.local.get({ authUser: "care", authPass: "" });
+  if (!authPass) return {};
+  const bytes = new TextEncoder().encode(`${authUser}:${authPass}`);
+  return { Authorization: "Basic " + btoa(String.fromCharCode(...bytes)) };
+}
+
+/** fetch do Care z logowaniem. `init.headers` są dokładane do nagłówka autoryzacji. */
+async function careFetch(path, init = {}) {
+  const base = await apiBase();
+  const headers = { ...(await authHeaders()), ...(init.headers || {}) };
+  return fetch(`${base}${path}`, { ...init, headers });
+}
+
+/** Wywołanie JSON z czytelnym komunikatem błędu dla panelu. */
+async function callJson(path, payload) {
   const base = await apiBase();
   let res;
   try {
-    res = await fetch(`${base}/listings/import`, {
+    res = await careFetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -22,6 +38,9 @@ async function importListing(payload) {
       ok: false,
       error: `Brak połączenia z Care (${base}). Czy kontenery działają i adres w ustawieniach rozszerzenia jest poprawny?`,
     };
+  }
+  if (res.status === 401) {
+    return { ok: false, error: "Care wymaga hasła – wpisz je w ustawieniach rozszerzenia (kliknij ikonę)." };
   }
   if (!res.ok) {
     let detail = res.statusText;
@@ -41,7 +60,6 @@ async function importListing(payload) {
  * Te, których przeglądarka nie zdoła pobrać, Care pobiera jednorazowo z linków.
  */
 async function uploadPhotos(listingId, urls) {
-  const base = await apiBase();
   const stats = { saved: 0, duplicate: 0, viaServer: 0, failed: 0 };
   const fallback = [];
 
@@ -59,7 +77,7 @@ async function uploadPhotos(listingId, urls) {
     form.append("file", blob, "photo");
     form.append("source_url", url);
     try {
-      const res = await fetch(`${base}/listings/${listingId}/photos`, { method: "POST", body: form });
+      const res = await careFetch(`/listings/${listingId}/photos`, { method: "POST", body: form });
       if (!res.ok) throw new Error(String(res.status));
       const body = await res.json();
       stats[body.duplicate ? "duplicate" : "saved"] += 1;
@@ -77,7 +95,7 @@ async function uploadPhotos(listingId, urls) {
 
   if (fallback.length) {
     try {
-      await fetch(`${base}/listings/${listingId}/photos/fetch`, {
+      await careFetch(`/listings/${listingId}/photos/fetch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ urls: fallback }),
@@ -90,10 +108,60 @@ async function uploadPhotos(listingId, urls) {
   return stats;
 }
 
+/**
+ * Otwiera kolejne ogłoszenia z kolejki w kartach w tle – na wyraźne kliknięcie użytkownika, maks. 10 naraz.
+ * Karty zostają otwarte (nic nie zamykamy samo); już otwarte w tej sesji przeglądarki pomijamy.
+ */
+async function openBatch({ exclude, damagedOnly, count }) {
+  const limit = Math.min(Number(count) || 10, 10);
+  let items;
+  try {
+    const res = await careFetch(`/pending?damaged_only=${!!damagedOnly}`);
+    if (!res.ok) return { ok: false, error: `API odpowiedziało ${res.status}` };
+    items = (await res.json()).items;
+  } catch {
+    return { ok: false, error: "Brak połączenia z Care" };
+  }
+  const { openedUrls = [] } = await chrome.storage.session.get("openedUrls");
+  const opened = new Set(openedUrls);
+  if (exclude) opened.add(exclude);
+  const batch = items.filter((i) => !opened.has(i.url)).slice(0, limit);
+  const mark = `#care-queue${damagedOnly ? "-d" : ""}`;
+  for (const item of batch) {
+    await chrome.tabs.create({ url: item.url + mark, active: false });
+    opened.add(item.url);
+  }
+  await chrome.storage.session.set({ openedUrls: [...opened].slice(-500) });
+  return { ok: true, opened: batch.length };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "import") {
-    importListing(msg.payload).then(sendResponse);
+    callJson("/listings/import", msg.payload).then(sendResponse);
     return true; // odpowiedź asynchroniczna
+  }
+  if (msg?.type === "openBatch") {
+    openBatch(msg).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "queueCount") {
+    careFetch(`/pending?damaged_only=${!!msg.damagedOnly}`)
+      .then(async (r) => (r.ok ? { ok: true, data: await r.json() } : { ok: false }))
+      .catch(() => ({ ok: false }))
+      .then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "queue") {
+    callJson("/pending/advance", msg.payload).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "pending") {
+    callJson("/pending", msg.payload).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "reference") {
+    callJson("/reference-prices", msg.payload).then(sendResponse);
+    return true;
   }
   if (msg?.type === "photos") {
     uploadPhotos(msg.listingId, msg.urls).then(sendResponse);

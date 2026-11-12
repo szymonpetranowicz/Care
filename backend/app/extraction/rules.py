@@ -6,7 +6,7 @@ from app.knowledge.catalog import Catalog, load_catalog
 from app.schemas import ExtractedDevice, TriState
 from app.text import fold
 
-A_NUMBER = re.compile(r"\ba ?(1[3-9]\d{2}|2\d{3}|3\d{3})\b")
+A_NUMBER = re.compile(r"\ba ?(1[0-9]\d{2}|2\d{3}|3\d{3})\b")
 BOARD_NUMBER = re.compile(r"\b820-?(\d{5})\b")
 CHIP = re.compile(r"\bm([1-5])(?: ?(pro|max|ultra))?\b")
 INTEL = re.compile(r"\bintel\b|\bcore ?i[3579]\b|\bi[3579][ -]\d{4}|\bi[3579]\b")
@@ -15,7 +15,9 @@ STORAGE = re.compile(
     r"\b(\d{3,4}) ?gb (?:ssd|dysk|dysku|pamieci masowej)|\b(?:ssd|dysk):? ?(\d{3,4}) ?gb|\b([124]) ?tb\b"
 )
 RAM_FALLBACK = re.compile(r"\b(8|16|18|24|32|36|48|64|96|128) ?gb\b(?! ?(?:ssd|dysk|pamieci masowej))")
-SCREEN = re.compile(r"\b(13|14|15|16|21[.,]5|24|27) ?(?:cali|cala|cal|\"|''|inch)")
+# 13", 13,3", 13.6 cala, 14,2"… → część całkowita (21,5" zostaje); "pro 13", "air 15" bez jednostki
+SCREEN = re.compile(r"\b(11|12|13|14|15|16|17|21[.,]5|24|27)(?:[.,']\d)? ?(?:cali|cala|cal|\"|''|inch|in\b)")
+SCREEN_AFTER_NAME = re.compile(r"\b(?:air|pro|macbook|imac) ?(11|12|13|14|15|16|17|24|27)\b(?![.,]?\d* ?(?:gb|tb))")
 YEAR = re.compile(r"\b(20(?:0[89]|1\d|2[0-6]))\b")
 
 FAMILIES = [
@@ -28,6 +30,20 @@ FAMILIES = [
 
 PARTS = re.compile(r"\bna czesci\b|\bdawc\w*|\bczesci zamienne\b|\bna dawce\b")
 
+# Ogłoszenia kupna ("Skup MacBooków", "Kupię uszkodzonego Maca"). Sprawdzamy tylko tytuł i początek opisu –
+# sklepy sprzedające sprzęt często dopisują w stopce "skupujemy telefony".
+BUY_TITLE = re.compile(r"\bskup\w*|\b(?:kupie|kupuje|odkupie|odkupimy|zamienie|szukam)\b")
+BUY_START = re.compile(r"^(?:opis\W*)?(?:skup\w*|kupie|kupuje|odkupie|odkupimy|szukam)\b")
+SELL_TITLE = re.compile(r"\b(?:sprzedam|sprzedaz|na sprzedaz|oddam)\b")
+
+
+def is_buy_request(title: str, description: str = "") -> bool:
+    """True dla ogłoszeń skupu / kupna – nie są ofertami sprzedaży sprzętu."""
+    t = fold(title)
+    if SELL_TITLE.search(t) and not t.startswith(("skup", "kupie")):
+        return False  # "Sprzedam MacBook, możliwa zamiana" to nadal sprzedaż
+    return bool(BUY_TITLE.search(t) or BUY_START.search(fold(description)[:80]))
+
 # Słowa w tej samej frazie bezpośrednio przed dopasowaniem, które je negują
 NEGATORS = {"nie", "bez", "nigdy", "brak", "zadnych", "zadnego", "zero"}
 CLAUSE_BREAK = re.compile(r"[.,;:!?\n()]|\b(ale|lecz|jednak|natomiast|oraz|a)\b")
@@ -35,17 +51,28 @@ CLAUSE_BREAK = re.compile(r"[.,;:!?\n()]|\b(ale|lecz|jednak|natomiast|oraz|a)\b"
 # --- blokady ---
 LOCK_TOPICS = {
     "icloud_lock": re.compile(
-        r"icloud|blokad\w* aktywacji|activation lock|find my|znajdz moj|apple ?id|konto apple"
+        r"icloud|blokad\w* aktywacji|activation lock|find my|znajdz moj|apple ?id|konto apple|"
+        r"wylogowan\w* (ze|z) (wszystkich )?kont|wyloguj\w* (urzadzeni\w*|komputer\w*|laptop\w*|go|z)"
     ),
     "mdm_lock": re.compile(r"\bmdm\b|zdaln\w* zarzadzani\w*|remote management|zarzadzan\w* przez (firme|organizacje)"),
     "firmware_lock": re.compile(r"haslo (efi|firmware|bios)|blokad\w* (efi|firmware|bios)|efi lock|firmware lock"),
 }
+# Sprzedający nie wie / nie sprawdził – to NIE jest informacja o blokadzie (ani o jej braku)
+LOCK_UNKNOWN = re.compile(
+    r"nieznan\w*|\bnie wiem\b|nie mam pewnosci|nie jestem w stanie (sprawdzic|zweryfikowac|stwierdzic|potwierdzic)|"
+    r"nie (sprawdzal\w*|sprawdzono|weryfikowal\w*)|nie moge (sprawdzic|potwierdzic|zweryfikowac)|"
+    r"brak mozliwosci (sprawdzenia|weryfikacji)|nie wiadomo|trudno (powiedziec|stwierdzic)|"
+    r"ewentualn\w* blokad|moze (byc|miec) (zablokowan|blokad)"
+)
 LOCK_FREE = re.compile(
     r"\bbez\b|\bbrak\b|\bnie ma\b|\bnie posiada|wylogowan\w*|odblokowan\w*|\bczyst\w*|usunie\w*|wolny od|"
-    r"nie (jest|byl\w*) zablokowan|nie jest podpie\w*|odpie\w*|nie dotyczy"
+    r"nie (jest|byl\w*) zablokowan|nie jest podpie\w*|odpie\w*|nie dotyczy|"
+    r"(gotow\w*|mozliwosc|mozna) (do )?zalogowa\w*|now\w* kont\w*|wlasne konto|swoje konto|"
+    r"\bwyloguj(e|emy|ę)\b"
 )
 LOCKED = re.compile(
-    r"zablokowan\w*|\bblokad\w*|\bzalogowan\w*|nie znam hasla|nie pamieta\w* hasla|"
+    # "zalogowany/zalogowane" (stan), ale nie "do zalogowania" (możliwość)
+    r"zablokowan\w*|\bblokad\w*|\bzalogowan[yae]\b|\bzalogowanym\b|nie znam hasla|nie pamieta\w* hasla|"
     r"(poprzedni\w*|bylego|innego) wlasciciela|nie (jest|byl\w*) wylogowan\w*|nie da sie wylogowac"
 )
 
@@ -77,10 +104,14 @@ def _context(text: str, start: int, end: int, before: int = 40, after: int = 40)
 def detect_lock(text: str, topic: str) -> TriState:
     verdicts = []
     for m in LOCK_TOPICS[topic].finditer(text):
-        ctx = _context(text, m.start(), m.end())
-        # kolejność ważna: "nie jest wylogowany" to blokada, choć zawiera "wylogowany"
+        # dłuższy kontekst po prawej: "stan blokad iCloud / EFI / MDM na płycie jest mi nieznany"
+        ctx = _context(text, m.start(), m.end(), after=90)
+        # kolejność ważna: "nie jest wylogowany" to blokada, choć zawiera "wylogowany";
+        # "nie wiem / nieznany" – brak informacji, nawet jeśli fraza zawiera "blokad" albo "brak"
         if re.search(r"nie (jest|byl\w*) wylogowan|nie da sie wylogowac", ctx):
             verdicts.append("yes")
+        elif LOCK_UNKNOWN.search(ctx):
+            continue
         elif LOCK_FREE.search(ctx):
             verdicts.append("no")
         elif LOCKED.search(ctx):
@@ -161,9 +192,14 @@ def extract_with_rules(title: str, description: str, params: dict[str, str] | No
     else:
         year = years[0] if years else None
 
-    screen = float(sc.group(1).replace(",", ".")) if (sc := SCREEN.search(text)) else None
+    sc = SCREEN.search(text) or SCREEN_AFTER_NAME.search(text)
+    screen = float(sc.group(1).replace(",", ".")) if sc else None
+    guessed = False
     if model is None:
         model = catalog.resolve(family, year, chip, screen)
+    if model is None:
+        model = catalog.resolve(family, year, chip, screen, guess=True)
+        guessed = model is not None
 
     storage = None
     if s := STORAGE.search(text):
@@ -174,6 +210,7 @@ def extract_with_rules(title: str, description: str, params: dict[str, str] | No
     return ExtractedDevice(
         family=family,
         model_key=model.key if model else None,
+        model_guessed=guessed,
         a_number=a_number,
         board_number=f"820-{board.group(1)}" if board else None,
         year=year,
@@ -188,3 +225,60 @@ def extract_with_rules(title: str, description: str, params: dict[str, str] | No
         faults=faults,
         is_for_parts=bool(PARTS.search(text)),
     )
+
+
+# Słowa świadczące o usterce, których nie ma we wzorcach usterek (ogólne "do naprawy", "nie działa"…)
+DAMAGE_WORDS = re.compile(
+    r"\buszkodz\w*|\bdo naprawy\b|\bnie dziala\w*|\bnie wlacza\w*|\bniesprawn\w*|\bzepsut\w*"
+    r"|\bawari\w*|\bzablokowan\w*|\bblokad\w*|\bdefekt\w*|\bwadliw\w*"
+)
+
+
+def looks_like_damaged_mac(title: str, description: str = "") -> bool:
+    """Filtr automatycznego dodawania: komputer Apple (rodzina w tytule) + oznaki usterki."""
+    t = fold(title)
+    if not any(rx.search(t) for _, rx in FAMILIES):
+        return False
+    text = fold(f"{title}. {description}")
+    return bool(PARTS.search(text) or DAMAGE_WORDS.search(text) or detect_faults(text, load_catalog()))
+
+
+def is_mac_title(title: str) -> bool:
+    return any(rx.search(fold(title)) for _, rx in FAMILIES)
+
+
+# Czy ogłoszenie w ogóle porusza temat danej blokady – bez tego odpowiedź LLM to zgadywanie
+LOCK_MENTION = {
+    "icloud_lock": re.compile(
+        r"icloud|apple ?id|\bkont[aoy]?\b|wylog|zalog|blokad|zablok|aktywac|activation|find my|znajdz moj"
+    ),
+    "mdm_lock": re.compile(r"\bmdm\b|zarzadz|sluzbow|firmow|remote management|dep\b"),
+    "firmware_lock": re.compile(r"\befi\b|firmware|bios|haslo|hasla|blokad|zablok"),
+}
+
+
+def mentions_lock(text: str, topic: str) -> bool:
+    return bool(LOCK_MENTION[topic].search(fold(text)))
+
+
+# Wyszukiwanie nastawione na uszkodzony sprzęt – jego wyniki nie nadają się na ceny sprawnych egzemplarzy
+DAMAGE_QUERY = re.compile(
+    r"uszkodz|czesc|zalan|zbit|pekn|napraw|dawc|nie.?wlacz|nie.?dziala|blokad|icloud|matryc|plyt|awari|zepsut"
+)
+
+
+def is_damage_search(page_url: str | None) -> bool:
+    """True, gdy z adresu listy wyników wynika szukanie uszkodzonego sprzętu (albo nie wiadomo, czego szukano)."""
+    if not page_url:
+        return True
+    from urllib.parse import unquote_plus
+
+    return bool(DAMAGE_QUERY.search(fold(unquote_plus(page_url))))
+
+
+def market_device(title: str) -> ExtractedDevice | None:
+    """Model + konfiguracja z samego tytułu sprawnego egzemplarza – tylko gdy model jest pewny."""
+    if looks_like_damaged_mac(title) or PARTS.search(fold(title)):
+        return None
+    d = extract_with_rules(title, "")
+    return d if d.model_key and not d.model_guessed else None

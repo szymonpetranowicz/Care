@@ -4,6 +4,11 @@
 #   working: [min, max]  – cena sprzedaży sprawnego egzemplarza w bazowej konfiguracji
 #   donor:   [min, max]  – wartość jako dawca / na części (bez blokad)
 # aliases: wyrażenia regularne dopasowywane do tytułu+opisu (małe litery), gdy brak numeru A.
+# ram / storage: soldered (wlutowany w płytę) | removable (wymienny, standardowe złącze) |
+#   proprietary (wymienny, złącze Apple – do M.2 potrzebna przejściówka) | varies (zależy od rocznika/wersji)
+#   base: [RAM, dysk] – konfiguracja, do której odnosi się `working`; inna konfiguracja koryguje cenę
+#   fanless: true – model bez wentylatora (Air na Apple Silicon)
+#   storage_by_a: nadpisanie dla konkretnego numeru A (np. MBP 13" 2016–17 z Touch Barem vs bez).
 # Uwaga: ten sam numer A bywa współdzielony (np. A2338 = MBP 13" M1 2020 i M2 2022).
 
 defaults:
@@ -15,14 +20,42 @@ defaults:
 
 models:
   # ---------------- MacBook Air ----------------
+  - key: mba_11_2010_2015
+    name: MacBook Air 11" (2010–2015)
+    family: macbook_air
+    a_numbers: [A1370, A1465]
+    years: [2010, 2015]
+    chip: intel
+    aliases: ['air.{0,10}11']
+    working: [320, 550]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [4, 128]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [50, 200]
+    ram: soldered
+    storage: proprietary
+    known_issues: [battery]
+  - key: mba_13_2010_2011
+    name: MacBook Air 13" (2010–2011)
+    family: macbook_air
+    a_numbers: [A1369]
+    years: [2010, 2011]
+    chip: intel
+    working: [200, 380]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [4, 128]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [50, 100]
+    ram: soldered
+    storage: proprietary
+    known_issues: [battery]
   - key: mba_13_2012_2017
     name: MacBook Air 13" (2012–2017)
     family: macbook_air
     a_numbers: [A1466]
     years: [2012, 2017]
     chip: intel
-    working: [500, 900]
-    donor: [120, 250]
+    working: [380, 550]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 128]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [100, 150]
+    ram: soldered
+    storage: proprietary
     known_issues: [battery, keyboard]
   - key: mba_13_2018_2019
     name: MacBook Air 13" Retina (2018–2019)
@@ -30,8 +63,11 @@ models:
     a_numbers: [A1932]
     years: [2018, 2019]
     chip: intel_t2
-    working: [1000, 1500]
-    donor: [250, 450]
+    working: [600, 850]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 128]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [150, 250]
+    ram: soldered
+    storage: soldered
     known_issues: [keyboard, no_power]
   - key: mba_13_2020_intel
     name: MacBook Air 13" (2020, Intel)
@@ -39,8 +75,11 @@ models:
     a_numbers: [A2179]
     years: [2020, 2020]
     chip: intel_t2
-    working: [1200, 1700]
-    donor: [300, 500]
+    working: [800, 1200]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [200, 350]
+    ram: soldered
+    storage: soldered
     known_issues: [no_power, overheating]
   - key: mba_13_m1
     name: MacBook Air 13" M1 (2020)
@@ -49,8 +88,12 @@ models:
     years: [2020, 2020]
     chip: m1
     aliases: ['air.{0,20}\bm1\b', '\bm1\b.{0,20}air']
-    working: [1900, 2600]
-    donor: [500, 850]
+    working: [1450, 1950]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [400, 650]
+    ram: soldered
+    storage: soldered
+    fanless: true
     known_issues: [screen_broken]
   - key: mba_13_m2
     name: MacBook Air 13" M2 (2022)
@@ -59,8 +102,12 @@ models:
     years: [2022, 2022]
     chip: m2
     aliases: ['air.{0,20}\bm2\b', '\bm2\b.{0,20}air']
-    working: [2800, 3600]
-    donor: [700, 1100]
+    working: [1850, 2250]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [450, 700]
+    ram: soldered
+    storage: soldered
+    fanless: true
     known_issues: [screen_broken]
   - key: mba_15_m2
     name: MacBook Air 15" M2 (2023)
@@ -69,8 +116,12 @@ models:
     years: [2023, 2023]
     chip: m2
     aliases: ['air.{0,10}15.{0,15}\bm2\b']
-    working: [3300, 4100]
-    donor: [800, 1300]
+    working: [2800, 3500]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [700, 1100]
+    ram: soldered
+    storage: soldered
+    fanless: true
     known_issues: [screen_broken]
   - key: mba_13_m3
     name: MacBook Air 13" M3 (2024)
@@ -79,8 +130,12 @@ models:
     years: [2024, 2024]
     chip: m3
     aliases: ['air.{0,20}\bm3\b', '\bm3\b.{0,20}air']
-    working: [3600, 4500]
-    donor: [900, 1400]
+    working: [3050, 3800]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [750, 1200]
+    ram: soldered
+    storage: soldered
+    fanless: true
     known_issues: [screen_broken]
   - key: mba_15_m3
     name: MacBook Air 15" M3 (2024)
@@ -89,8 +144,12 @@ models:
     years: [2024, 2024]
     chip: m3
     aliases: ['air.{0,10}15.{0,15}\bm3\b']
-    working: [4100, 5000]
-    donor: [1000, 1600]
+    working: [3500, 4250]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [850, 1350]
+    ram: soldered
+    storage: soldered
+    fanless: true
     known_issues: [screen_broken]
 
   # ---------------- MacBook Pro (Intel) ----------------
@@ -100,8 +159,11 @@ models:
     a_numbers: [A1502]
     years: [2013, 2015]
     chip: intel
-    working: [600, 1000]
-    donor: [150, 300]
+    working: [450, 700]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 128]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [100, 200]
+    ram: soldered
+    storage: proprietary
     known_issues: [battery, screen_broken]
   - key: mbp_15_2012_2015
     name: MacBook Pro 15" Retina (2012–2015)
@@ -109,8 +171,11 @@ models:
     a_numbers: [A1398]
     years: [2012, 2015]
     chip: intel
-    working: [800, 1300]
+    working: [850, 1150]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 256]   # bazowa konfiguracja: RAM GB, dysk GB
     donor: [200, 350]
+    ram: soldered
+    storage: proprietary
     known_issues: [gpu, battery]
   - key: mbp_13_2016_2017
     name: MacBook Pro 13" (2016–2017)
@@ -118,8 +183,12 @@ models:
     a_numbers: [A1706, A1708]
     years: [2016, 2017]
     chip: intel
-    working: [800, 1300]
-    donor: [200, 350]
+    working: [550, 800]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [150, 250]
+    ram: soldered
+    storage: varies
+    storage_by_a: {A1708: proprietary, A1706: soldered}
     known_issues: [flexgate, keyboard, battery]
   - key: mbp_15_2016_2017
     name: MacBook Pro 15" (2016–2017)
@@ -127,8 +196,11 @@ models:
     a_numbers: [A1707]
     years: [2016, 2017]
     chip: intel
-    working: [1100, 1700]
-    donor: [250, 450]
+    working: [900, 1300]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [200, 350]
+    ram: soldered
+    storage: soldered
     known_issues: [flexgate, keyboard]
   - key: mbp_13_2018_2019
     name: MacBook Pro 13" (2018–2019)
@@ -136,8 +208,11 @@ models:
     a_numbers: [A1989, A2159]
     years: [2018, 2019]
     chip: intel_t2
-    working: [1200, 1900]
-    donor: [300, 500]
+    working: [850, 1150]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [200, 300]
+    ram: soldered
+    storage: soldered
     known_issues: [backlight, keyboard, no_power]
   - key: mbp_15_2018_2019
     name: MacBook Pro 15" (2018–2019)
@@ -145,8 +220,11 @@ models:
     a_numbers: [A1990]
     years: [2018, 2019]
     chip: intel_t2
-    working: [1600, 2500]
-    donor: [400, 650]
+    working: [1150, 1450]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [250, 400]
+    ram: soldered
+    storage: soldered
     known_issues: [backlight, keyboard, no_power]
   - key: mbp_16_2019
     name: MacBook Pro 16" (2019)
@@ -155,8 +233,11 @@ models:
     years: [2019, 2019]
     chip: intel_t2
     aliases: ['pro.{0,10}16.{0,15}(2019|intel|i7|i9)']
-    working: [2300, 3200]
-    donor: [550, 900]
+    working: [1550, 1950]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [350, 550]
+    ram: soldered
+    storage: soldered
     known_issues: [gpu, no_power, liquid_damage]
   - key: mbp_13_2020_intel
     name: MacBook Pro 13" (2020, Intel)
@@ -164,8 +245,11 @@ models:
     a_numbers: [A2251, A2289]
     years: [2020, 2020]
     chip: intel_t2
-    working: [1600, 2300]
-    donor: [400, 650]
+    working: [900, 1250]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [200, 350]
+    ram: soldered
+    storage: soldered
     known_issues: [no_power]
 
   # ---------------- MacBook Pro (Apple Silicon) ----------------
@@ -176,8 +260,11 @@ models:
     years: [2020, 2022]
     chip: m1
     aliases: ['pro.{0,10}13.{0,15}\bm[12]\b', 'pro.{0,15}\bm[12]\b(?!\s*(pro|max))']
-    working: [2300, 3300]
-    donor: [600, 950]
+    working: [2100, 2900]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [550, 850]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_14_m1pro
     name: MacBook Pro 14" M1 Pro/Max (2021)
@@ -186,8 +273,11 @@ models:
     years: [2021, 2021]
     chip: m1_pro
     aliases: ['pro.{0,10}14.{0,20}m1\s*(pro|max)']
-    working: [3800, 5200]
-    donor: [1000, 1600]
+    working: [3500, 4500]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [900, 1400]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_16_m1pro
     name: MacBook Pro 16" M1 Pro/Max (2021)
@@ -196,8 +286,11 @@ models:
     years: [2021, 2021]
     chip: m1_pro
     aliases: ['pro.{0,10}16.{0,20}m1\s*(pro|max)']
-    working: [4600, 6200]
-    donor: [1200, 1900]
+    working: [4000, 5000]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [1000, 1600]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_14_m2pro
     name: MacBook Pro 14" M2 Pro/Max (2023)
@@ -206,8 +299,11 @@ models:
     years: [2023, 2023]
     chip: m2_pro
     aliases: ['pro.{0,10}14.{0,20}m2\s*(pro|max)']
-    working: [4800, 6300]
-    donor: [1200, 1900]
+    working: [3950, 4400]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [900, 1400]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_16_m2pro
     name: MacBook Pro 16" M2 Pro/Max (2023)
@@ -216,8 +312,11 @@ models:
     years: [2023, 2023]
     chip: m2_pro
     aliases: ['pro.{0,10}16.{0,20}m2\s*(pro|max)']
-    working: [5600, 7200]
-    donor: [1400, 2200]
+    working: [4750, 6100]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [16, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [1200, 1850]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_14_m3
     name: MacBook Pro 14" M3 (2023)
@@ -226,8 +325,11 @@ models:
     years: [2023, 2023]
     chip: m3
     aliases: ['pro.{0,10}14.{0,15}\bm3\b(?!\s*(pro|max))']
-    working: [4600, 5800]
-    donor: [1100, 1700]
+    working: [3900, 4950]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [950, 1450]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_14_m3pro
     name: MacBook Pro 14" M3 Pro/Max (2023)
@@ -236,8 +338,11 @@ models:
     years: [2023, 2023]
     chip: m3_pro
     aliases: ['pro.{0,10}14.{0,20}m3\s*(pro|max)']
-    working: [5800, 7800]
-    donor: [1400, 2300]
+    working: [4950, 6650]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [18, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [1200, 1950]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
   - key: mbp_16_m3pro
     name: MacBook Pro 16" M3 Pro/Max (2023)
@@ -246,8 +351,11 @@ models:
     years: [2023, 2023]
     chip: m3_pro
     aliases: ['pro.{0,10}16.{0,20}m3\s*(pro|max)']
-    working: [6800, 9000]
-    donor: [1700, 2700]
+    working: [5800, 7650]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [18, 512]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [1450, 2300]
+    ram: soldered
+    storage: soldered
     known_issues: [screen_broken]
 
   # ---------------- Komputery stacjonarne ----------------
@@ -257,8 +365,11 @@ models:
     a_numbers: [A1418]
     years: [2012, 2019]
     chip: intel
-    working: [500, 1200]
-    donor: [150, 300]
+    working: [350, 850]   # szacunek skorygowany ×0.7 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 1000]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [100, 200]
+    ram: varies
+    storage: removable
     known_issues: [no_boot, screen_broken]
   - key: imac_27_2012_2019
     name: iMac 27" (2012–2019)
@@ -266,8 +377,11 @@ models:
     a_numbers: [A1419]
     years: [2012, 2019]
     chip: intel
-    working: [900, 2200]
-    donor: [250, 500]
+    working: [650, 1550]   # szacunek skorygowany ×0.7 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 1000]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [200, 350]
+    ram: removable
+    storage: removable
     known_issues: [no_boot, gpu, screen_broken]
   - key: imac_27_2020
     name: iMac 27" (2020)
@@ -275,8 +389,11 @@ models:
     a_numbers: [A2115]
     years: [2020, 2020]
     chip: intel_t2
-    working: [2500, 3800]
-    donor: [600, 1000]
+    working: [1750, 2650]   # szacunek skorygowany ×0.7 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [400, 700]
+    ram: removable
+    storage: varies
     known_issues: [screen_broken]
   - key: mac_mini_2018
     name: Mac mini (2018)
@@ -284,8 +401,11 @@ models:
     a_numbers: [A1993]
     years: [2018, 2018]
     chip: intel_t2
-    working: [900, 1600]
-    donor: [200, 400]
+    working: [650, 1100]   # szacunek skorygowany ×0.7 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 128]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [150, 300]
+    ram: removable
+    storage: soldered
     known_issues: [no_power]
   - key: mac_mini_m1
     name: Mac mini M1 (2020)
@@ -294,8 +414,11 @@ models:
     years: [2020, 2020]
     chip: m1
     aliases: ['mini.{0,20}\bm1\b']
-    working: [1400, 2000]
-    donor: [350, 600]
+    working: [1200, 1700]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [300, 500]
+    ram: soldered
+    storage: soldered
     known_issues: [no_power]
   - key: mac_mini_m2
     name: Mac mini M2 / M2 Pro (2023)
@@ -304,6 +427,147 @@ models:
     years: [2023, 2023]
     chip: m2
     aliases: ['mini.{0,20}\bm2\b']
-    working: [1900, 3200]
-    donor: [450, 800]
+    working: [1600, 2700]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]   # bazowa konfiguracja: RAM GB, dysk GB
+    donor: [400, 650]
+    ram: soldered
+    storage: soldered
     known_issues: [no_power]
+
+  # ---------------- uzupełnienia: starsze i najnowsze modele ----------------
+  - key: mba_13_2008_2009
+    name: MacBook Air 13" (2008–2009)
+    family: macbook_air
+    a_numbers: [A1237, A1304]
+    years: [2008, 2009]
+    chip: intel
+    working: [180, 320]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [2, 128]
+    donor: [100, 150]
+    ram: soldered
+    storage: proprietary
+  - key: mba_13_m4
+    name: MacBook Air 13" M4 (2025)
+    family: macbook_air
+    a_numbers: [A3240]
+    years: [2025, 2026]
+    chip: m4
+    working: [3700, 4150]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [16, 256]
+    donor: [750, 1300]
+    ram: soldered
+    storage: soldered
+    fanless: true
+  - key: mba_15_m4
+    name: MacBook Air 15" M4 (2025)
+    family: macbook_air
+    a_numbers: [A3241]
+    years: [2025, 2026]
+    chip: m4
+    working: [3750, 4500]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [16, 256]
+    donor: [750, 1350]
+    ram: soldered
+    storage: soldered
+    fanless: true
+  - key: mbp_13_2009_2012
+    name: MacBook Pro 13" Unibody (2009–2012)
+    family: macbook_pro
+    a_numbers: [A1278]
+    years: [2009, 2012]
+    chip: intel
+    working: [250, 420]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [4, 500]
+    donor: [100, 150]
+    ram: removable
+    storage: removable
+    known_issues: [battery]
+  - key: mbp_15_2008_2012
+    name: MacBook Pro 15" Unibody (2008–2012)
+    family: macbook_pro
+    a_numbers: [A1286]
+    years: [2008, 2012]
+    chip: intel
+    working: [350, 620]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [4, 500]
+    donor: [100, 250]
+    ram: removable
+    storage: removable
+    known_issues: [gpu]
+  - key: mbp_14_m4
+    name: MacBook Pro 14" M4 (2024)
+    family: macbook_pro
+    years: [2024, 2026]
+    chip: m4
+    working: [4700, 5800]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [16, 512]
+    donor: [950, 1550]
+    ram: soldered
+    storage: soldered
+  - key: mbp_14_m4pro
+    name: MacBook Pro 14" M4 Pro/Max (2024)
+    family: macbook_pro
+    years: [2024, 2026]
+    chip: m4_pro
+    working: [5700, 6450]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [24, 512]
+    donor: [1050, 1850]
+    ram: soldered
+    storage: soldered
+  - key: mbp_16_m4pro
+    name: MacBook Pro 16" M4 Pro/Max (2024)
+    family: macbook_pro
+    years: [2024, 2026]
+    chip: m4_pro
+    working: [7200, 8900]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [24, 512]
+    donor: [1450, 2350]
+    ram: soldered
+    storage: soldered
+  - key: macbook_13_2006_2010
+    name: MacBook 13" biały (2006–2010)
+    family: macbook
+    a_numbers: [A1181, A1342]
+    years: [2006, 2010]
+    chip: intel
+    working: [100, 330]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [2, 250]
+    donor: [50, 150]
+    ram: removable
+    storage: removable
+    known_issues: [battery, case_damage]
+  - key: macbook_12
+    name: MacBook 12" Retina (2015–2017)
+    family: macbook
+    a_numbers: [A1534]
+    years: [2015, 2017]
+    chip: intel
+    working: [400, 750]   # rynek 2026-11 (OLX/Allegro: dolna połowa cen wystawienia −8%)
+    base: [8, 256]
+    donor: [100, 250]
+    ram: soldered
+    storage: soldered
+    fanless: true
+    known_issues: [keyboard, no_power]
+  - key: imac_24_m1
+    name: iMac 24" M1 (2021)
+    family: imac
+    a_numbers: [A2438, A2439]
+    years: [2021, 2022]
+    chip: m1
+    working: [2400, 3050]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]
+    donor: [500, 850]
+    ram: soldered
+    storage: soldered
+  - key: imac_24_m3
+    name: iMac 24" M3/M4 (2023–2024)
+    family: imac
+    a_numbers: [A2873, A2874]
+    years: [2023, 2026]
+    chip: m3
+    working: [3400, 4400]   # szacunek skorygowany ×0.85 wg modeli zweryfikowanych 2026-11 – do sprawdzenia
+    base: [8, 256]
+    donor: [700, 1100]
+    ram: soldered
+    storage: soldered

@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     llm_model: str = "qwen3:14b"
     llm_timeout_seconds: float = 120.0
 
+    # Model wizyjny (analiza zdjęć: numer A z obudowy, widoczne uszkodzenia)
+    vision_enabled: bool = True
+    vision_model: str = "qwen2.5vl:7b"
+    vision_max_photos: int = 8
+    vision_timeout_seconds: float = 180.0
+
     # Scraping – celowo wolno i jawnie
     scraper_user_agent: str = "CareBot/0.1 (private hobby project; low request rate)"
     scrape_delay_seconds: float = 4.0

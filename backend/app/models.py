@@ -33,14 +33,20 @@ class Listing(Base):
     raw: Mapped[dict] = mapped_column(JsonType, default=dict)
     user_notes: Mapped[str | None] = mapped_column(Text)  # korekty kupującego, ważniejsze od opisu
     content_hash: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(16), default="active")  # active | gone
+    # active | bought (kupione – zostają jako dawcy) | archived (ukryte) | gone (znikło ze źródła)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # ostatnie otwarcie w UI
     needs_processing: Mapped[bool] = mapped_column(Boolean, default=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    vision: Mapped[dict | None] = mapped_column(JsonType)  # wynik analizy zdjęć modelem wizyjnym
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     device: Mapped["Device | None"] = relationship(back_populates="listing", cascade="all, delete-orphan")
-    snapshots: Mapped[list["ListingSnapshot"]] = relationship(cascade="all, delete-orphan")
+    snapshots: Mapped[list["ListingSnapshot"]] = relationship(
+        cascade="all, delete-orphan", order_by="ListingSnapshot.captured_at"
+    )
     stored_photos: Mapped[list["ListingPhoto"]] = relationship(
         cascade="all, delete-orphan", order_by="ListingPhoto.position"
     )
@@ -92,6 +98,7 @@ class Device(Base):
 
     listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True)
     model_key: Mapped[str | None] = mapped_column(String(64))  # klucz z katalogu modeli
+    model_guessed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     family: Mapped[str | None] = mapped_column(String(32))  # macbook_air, macbook_pro, imac, mac_mini, ...
     a_number: Mapped[str | None] = mapped_column(String(16))
     board_number: Mapped[str | None] = mapped_column(String(16))
@@ -181,3 +188,44 @@ class Outcome(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class ReferencePrice(Base):
+    """Cena sprawnego egzemplarza z rynku – kalibruje widełki `working` z katalogu."""
+
+    __tablename__ = "reference_prices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model_key: Mapped[str] = mapped_column(String(64), index=True)
+    url: Mapped[str | None] = mapped_column(Text, unique=True)
+    source: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(Text)
+    price_pln: Mapped[float]
+    ram_gb: Mapped[int | None]
+    storage_gb: Mapped[int | None]
+    base_price_pln: Mapped[float]  # cena przeliczona do konfiguracji bazowej modelu
+    origin: Mapped[str] = mapped_column(String(16), default="manual", server_default="manual")  # manual | results
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PendingListing(Base):
+    """Ogłoszenie zauważone na stronie wyników wyszukiwania (otwartej przez użytkownika), jeszcze nie w Care.
+
+    Tylko to, co widać na liście wyników: tytuł, cena, miniatura, link. Pełne dane trafiają do `listings`
+    dopiero po otwarciu ogłoszenia (rozszerzenie).
+    """
+
+    __tablename__ = "pending_listings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    url: Mapped[str] = mapped_column(Text, unique=True)
+    title: Mapped[str] = mapped_column(Text)
+    price_pln: Mapped[float | None]
+    photo_url: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(255))
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    damaged: Mapped[bool] = mapped_column(Boolean, default=False)  # tytuł wskazuje na usterkę
+    dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

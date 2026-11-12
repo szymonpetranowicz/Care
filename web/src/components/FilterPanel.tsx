@@ -91,6 +91,18 @@ export function FilterPanel({ value: f, onChange, open, onToggle, shown, total }
             </Pill>
           </Group>
 
+          <Group label="Przeglądanie">
+            <Pill on={f.seen === "any"} onClick={() => set("seen", "any")}>
+              wszystkie
+            </Pill>
+            <Pill on={f.seen === "unseen"} onClick={() => set("seen", "unseen")}>
+              nowe i zmienione
+            </Pill>
+            <Pill on={f.seen === "seen"} onClick={() => set("seen", "seen")}>
+              sprawdzone
+            </Pill>
+          </Group>
+
           <div className="filter-grid">
             <label>
               Cena od (zł)

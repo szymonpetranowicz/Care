@@ -28,6 +28,7 @@ def apply_user_notes(device: ExtractedDevice, notes: str, llm_faults: list[str] 
         model = load_catalog().by_key(from_notes.model_key)
         out.model_key = model.key
         out.family = model.family
+        out.model_guessed = from_notes.model_guessed
         out.a_number = from_notes.a_number or (out.a_number if out.a_number in model.a_numbers else None)
     elif from_notes.family:
         out.family = from_notes.family

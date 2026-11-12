@@ -10,10 +10,11 @@ Wersja ML (gdy uzbiera się tabela `outcomes`) dostanie ten sam interfejs i inn�
 
 from app.config import Settings, get_settings
 from app.knowledge.catalog import DIFFICULTY_ORDER, Catalog, load_catalog
+from app.pricing import DONOR_SHARE, ReferenceStats, config_factor
 from app.schemas import AssessmentResult, ExtractedDevice
 
-SCORING_VERSION = "rules-v1"
-FALLBACK = {"working": [800, 3000], "donor": [200, 600]}
+SCORING_VERSION = "rules-v2"  # v2: korekta za konfigurację + ceny referencyjne
+MAX_CANDIDATES = 4  # więcej pasujących modeli = za szeroko, żeby wyceniać
 DIAGNOSIS_HOURS = 0.5
 BOARD_EXTRA_HOURS = 1.0
 BOARD_EXTRA_PENALTY = 0.9
@@ -28,7 +29,7 @@ def missing_fields(device: ExtractedDevice, price: float | None, catalog: Catalo
     missing = []
     if price is None:
         missing.append("price")
-    if model is None:
+    if model is None or device.model_guessed:
         missing.append("model")
     if device.icloud_lock == "unknown" and device.mdm_lock != "yes":
         missing.append("icloud_lock")
@@ -44,43 +45,74 @@ def missing_fields(device: ExtractedDevice, price: float | None, catalog: Catalo
 
 
 def assess(
-    device: ExtractedDevice, price: float | None, settings: Settings | None = None
+    device: ExtractedDevice,
+    price: float | None,
+    settings: Settings | None = None,
+    reference: ReferenceStats | None = None,
 ) -> AssessmentResult:
+    """`reference` – statystyka cen sprawnych egzemplarzy tego modelu (w konfiguracji bazowej)."""
     s = settings or get_settings()
     catalog = load_catalog()
     model = catalog.by_key(device.model_key)
     reasons: list[str] = []
     confidence = 1.0
 
-    if model:
+    priced = True  # czy w ogóle wyceniamy – bez modelu i bez wskazówek (rodzina + rok) nie zgadujemy cen
+    certain = model is not None and not device.model_guessed
+    if certain:
         ref = {"working": model.working, "donor": model.donor}
         reasons.append(f"Model: {model.name}")
-    elif device.family in catalog.family_defaults:
-        ref = catalog.family_defaults[device.family]
-        confidence -= 0.2
-        reasons.append(f"Nie rozpoznano dokładnego modelu – przyjęto widełki dla rodziny {device.family}")
+        if reference and reference.used:
+            ref["working"] = (reference.min, reference.max)
+            reasons.append(
+                f"Cena sprzedaży z rynku: {reference.count} ogłoszeń sprawnych egzemplarzy "
+                "(dolna połowa cen wystawienia, −8% na negocjacje)"
+            )
     else:
-        ref = FALLBACK
-        confidence -= 0.35
-        reasons.append("Nie rozpoznano modelu ani rodziny – szerokie widełki cenowe")
+        # np. "Pro 2020" → MBP 13" Intel 2020 i MBP 13" M1 – widełki obejmujące wszystkie pasujące modele
+        cands = catalog.candidates(device.family, device.year, device.chip, device.screen_inches)
+        if model and model not in cands:
+            cands = [model, *cands]
+        if 0 < len(cands) <= MAX_CANDIDATES:
+            ref = {
+                "working": (min(m.working[0] for m in cands), max(m.working[1] for m in cands)),
+                "donor": (min(m.donor[0] for m in cands), max(m.donor[1] for m in cands)),
+            }
+            confidence -= 0.15
+            reasons.append(
+                "Model niepewny – wycena orientacyjna z pasujących modeli: "
+                + ", ".join(m.name for m in cands)
+                + ". Dopytaj o numer A"
+            )
+        else:
+            priced = False
+            ref = {"working": (0, 0), "donor": (0, 0)}
+            confidence -= 0.4
+            reasons.append("Brak modelu – nie wyceniam (za mało danych). Dopytaj o numer A ze spodu obudowy")
 
     resale_min, resale_max = map(float, ref["working"])
     donor_min, donor_max = map(float, ref["donor"])
+    factor, factor_reason = config_factor(model if certain else None, device.ram_gb, device.storage_gb)
+    if factor_reason:
+        resale_min, resale_max = resale_min * factor, resale_max * factor
+        donor_factor = 1 + (factor - 1) * DONOR_SHARE
+        donor_min, donor_max = donor_min * donor_factor, donor_max * donor_factor
+        reasons.append(factor_reason)
     missing = missing_fields(device, price, catalog)
 
     base = {
         "scoring_version": SCORING_VERSION,
-        "resale_min": resale_min,
-        "resale_max": resale_max,
-        "donor_value_min": donor_min,
-        "donor_value_max": donor_max,
+        "resale_min": round(resale_min) if priced else None,
+        "resale_max": round(resale_max) if priced else None,
+        "donor_value_min": round(donor_min) if priced else None,
+        "donor_value_max": round(donor_max) if priced else None,
         "missing_fields": missing,
     }
 
     # --- blokady wykluczające sprzedaż jako sprawny ---
     if device.icloud_lock == "yes" or device.mdm_lock == "yes":
         reasons.append("Blokada iCloud/MDM – egzemplarz ma wartość wyłącznie jako dawca części")
-        if price is None:
+        if price is None or not priced:
             return AssessmentResult(**base, verdict="ask", difficulty="blocked", confidence=0.3, reasons=reasons)
         cost = price + s.shipping_cost_pln
         verdict = "donor" if cost < donor_min else "skip"
@@ -158,6 +190,11 @@ def assess(
         labor_hours=round(hours, 1),
         success_probability=round(p_success, 2),
     )
+
+    if not priced:
+        # trudność i szansa naprawy są znane z usterek, ale bez modelu kwoty byłyby zgadywaniem
+        result.update(parts_cost_min=None, parts_cost_max=None)
+        return AssessmentResult(**result, verdict="ask", confidence=round(max(confidence, 0.05), 2), reasons=reasons)
 
     if price is None:
         reasons.append("Brak ceny w ogłoszeniu")

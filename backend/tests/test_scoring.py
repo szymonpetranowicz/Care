@@ -15,7 +15,8 @@ def screen_m1(**kw):
 
 
 def test_cheap_m1_with_broken_screen_is_buy():
-    r = assess(screen_m1(), price=900, settings=S)
+    # realna cena sprzedaży M1 8/256 po naprawie ~1450–1950 zł (rynek 2026-11)
+    r = assess(screen_m1(), price=600, settings=S)
     assert r.verdict == "buy"
     assert r.difficulty == "medium"
     assert (r.expected_profit_min + r.expected_profit_max) / 2 >= 200
@@ -59,3 +60,20 @@ def test_question_prioritizes_icloud_and_limits_count():
     assert "MacBook" not in text  # rozmowa dotyczy ogłoszenia – nie powtarzamy tytułu
     assert "ogłoszen" not in text
     assert text.splitlines()[1].startswith("1. ")
+
+
+def test_no_model_and_no_hints_is_not_priced():
+    r = assess(ExtractedDevice(family="macbook_pro", faults=["screen_broken"], icloud_lock="no"), 500, S)
+    assert r.verdict == "ask"
+    assert r.expected_profit_min is None and r.resale_min is None and r.parts_cost_min is None
+    assert r.difficulty == "medium"  # trudność znana z usterki, mimo braku wyceny
+
+
+def test_family_and_year_give_range_over_matching_models():
+    dev = ExtractedDevice(family="macbook_pro", year=2020, faults=["screen_broken"], icloud_lock="no",
+                          powers_on="yes")
+    r = assess(dev, 500, S)
+    # MBP 13" 2020 Intel (900–1250) i MBP 13" M1/M2 (2100–2900)
+    assert (r.resale_min, r.resale_max) == (900, 2900)
+    assert any("Model niepewny" in x for x in r.reasons)
+    assert r.expected_profit_min is not None

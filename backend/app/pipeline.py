@@ -11,12 +11,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import get_settings
 from app.extraction.llm import extract_with_llm, merge
 from app.extraction.notes import apply_user_notes
-from app.extraction.rules import extract_with_rules
+from app.extraction.rules import extract_with_rules, is_buy_request
 from app.models import Assessment, Device, Listing, ListingSnapshot, SellerQuestion
+from app.pricing import reference_stats
 from app.questions.generator import build_question
-from app.schemas import RawListing
+from app.schemas import ExtractedDevice, RawListing
 from app.scoring.engine import assess
 from app.scrapers import ADAPTERS, SourceBlocked
+from app.vision import apply_vision
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +43,8 @@ def ingest(session: Session, raw: RawListing) -> tuple[Listing, bool]:
     else:
         changed = listing.content_hash != h
         listing.last_seen_at = now
-        listing.status = "active"
+        if listing.status == "gone":  # wróciło do źródła; kupionych / zarchiwizowanych nie ruszamy
+            listing.status = "active"
 
     if changed:
         listing.url = raw.url
@@ -80,21 +83,21 @@ def process(session: Session, listing: Listing) -> Assessment:
             f"i odpowiedziami; jeśli przeczą opisowi, wierz uwagom):\n{notes}"
         )
     llm = extract_with_llm(llm_input)
-    device_data = merge(rules, llm)
+    device_data = merge(rules, llm, llm_input)
+    device_data = apply_vision(device_data, listing.vision)
     if notes:
         device_data = apply_user_notes(device_data, notes, llm.faults if llm else None)
 
     price = float(listing.price_pln) if listing.price_pln is not None else None
-    result = assess(device_data, price)
+    result = assess(device_data, price, reference=reference_stats(session, device_data.model_key))
 
     device = listing.device or Device(listing_id=listing.id)
-    for field in (
-        "model_key", "family", "a_number", "board_number", "year", "chip", "ram_gb", "storage_gb",
-        "icloud_lock", "mdm_lock", "firmware_lock", "powers_on", "faults", "is_for_parts",
-    ):
+    for field in DEVICE_FIELDS:
         setattr(device, field, getattr(device_data, field))
     device.missing_fields = result.missing_fields
-    device.extraction_method = ("llm+rules" if llm else "rules") + ("+notes" if notes else "")
+    device.extraction_method = (
+        ("llm+rules" if llm else "rules") + ("+vision" if listing.vision else "") + ("+notes" if notes else "")
+    )
     device.extraction_notes = device_data.notes
     device.extracted_at = datetime.now(UTC)
     listing.device = device
@@ -105,6 +108,39 @@ def process(session: Session, listing: Listing) -> Assessment:
     _sync_question(session, listing, result.verdict, result.missing_fields)
     listing.needs_processing = False
     return assessment
+
+
+DEVICE_FIELDS = (
+    "model_key", "model_guessed", "family", "a_number", "board_number", "year", "chip", "ram_gb", "storage_gb",
+    "icloud_lock", "mdm_lock", "firmware_lock", "powers_on", "faults", "is_for_parts",
+)
+
+
+def rescore(session: Session, listing: Listing) -> Assessment | None:
+    """Ponowna ocena bez ekstrakcji (bez LLM) – np. po dodaniu ceny referencyjnej. Szybkie."""
+    d = listing.device
+    if d is None:
+        return None
+    device_data = ExtractedDevice(**{f: getattr(d, f) for f in DEVICE_FIELDS})
+    price = float(listing.price_pln) if listing.price_pln is not None else None
+    result = assess(device_data, price, reference=reference_stats(session, d.model_key))
+    d.missing_fields = result.missing_fields
+    assessment = Assessment(**result.model_dump(exclude={"missing_fields"}))
+    listing.assessments.insert(0, assessment)
+    _sync_question(session, listing, result.verdict, result.missing_fields)
+    return assessment
+
+
+def rescore_model(session_factory: sessionmaker, model_key: str) -> int:
+    """Przelicza wszystkie egzemplarze danego modelu (po zmianie cen referencyjnych)."""
+    with session_factory() as session:
+        listings = session.scalars(
+            select(Listing).join(Listing.device).where(Device.model_key == model_key)
+        ).all()
+        for listing in listings:
+            rescore(session, listing)
+        session.commit()
+        return len(listings)
 
 
 def _sync_question(session: Session, listing: Listing, verdict: str, missing: list[str]) -> None:
@@ -149,6 +185,8 @@ def run_scrape(session_factory: sessionmaker, sources: list[str] | None = None) 
         for query in s.scrape_queries:
             try:
                 for raw in adapter.search(query):
+                    if is_buy_request(raw.title, raw.description):
+                        continue  # ogłoszenia skupu to nie oferty sprzedaży
                     with session_factory() as session:
                         _, changed = ingest(session, raw)
                         session.commit()

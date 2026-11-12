@@ -2,14 +2,20 @@ export type Verdict = "buy" | "maybe" | "ask" | "donor" | "skip";
 export type Difficulty = "low" | "medium" | "high" | "blocked" | "unknown";
 export type TriState = "yes" | "no" | "unknown";
 
+export type ListingStatus = "active" | "bought" | "archived" | "gone";
+
 export interface ListingSummary {
   id: number;
   source: string;
   url: string | null;
   title: string;
   price_pln: number | null;
+  price_change: number | null;
   location: string | null;
-  status: string;
+  status: ListingStatus;
+  favorite: boolean;
+  viewed_at: string | null;
+  changed_since_view: boolean;
   photo: string | null;
   model_key: string | null;
   family: string | null;
@@ -26,6 +32,7 @@ export interface ListingSummary {
 
 export interface Device {
   model_key: string | null;
+  model_guessed: boolean;
   family: string | null;
   a_number: string | null;
   board_number: string | null;
@@ -84,13 +91,21 @@ export interface Outcome {
   notes: string | null;
 }
 
+export interface HardwarePart {
+  type: "soldered" | "removable" | "proprietary" | "varies";
+  label: string;
+  removable: boolean;
+}
+
 export interface ListingDetail extends ListingSummary {
   description: string;
   user_notes: string | null;
+  hardware: { ram: HardwarePart; storage: HardwarePart };
   params: Record<string, string>;
   photos: string[];
   stored_photos: { id: number; url: string }[];
   seller_name: string | null;
+  vision: VisionResult | null;
   device: Device | null;
   assessments: Assessment[];
   questions: Question[];
@@ -108,4 +123,13 @@ export interface CatalogFault {
   key: string;
   name: string;
   difficulty: Difficulty;
+}
+
+export interface VisionResult {
+  model: string;
+  at: string;
+  a_numbers: string[];
+  unknown_a_numbers: string[];
+  faults: string[];
+  photos: { photo_id: number; shows: string; model_text: string | null; damage: string[]; description: string }[];
 }
