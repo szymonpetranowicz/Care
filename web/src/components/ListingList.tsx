@@ -1,6 +1,6 @@
 import type { Names } from "../App";
 import { assetUrl } from "../api";
-import { age, DIFFICULTY, money, range, VERDICT } from "../labels";
+import { age, daysSince, DIFFICULTY, likelyOutdated, money, range, STALE_DAYS, VERDICT } from "../labels";
 import type { ListingSummary } from "../types";
 
 interface Props {
@@ -73,6 +73,23 @@ export function ListingList({ items, selected, onSelect, names, onFavorite }: Pr
                     </span>
                   )}
                   {item.status === "gone" && <span className="badge">zniknęło</span>}
+                  {item.title_only && (
+                    <span className="badge" title="Ocena tylko z tytułu – otwórz ogłoszenie, żeby uzupełnić opis">
+                      tylko z tytułu
+                    </span>
+                  )}
+                  {item.status === "active" && likelyOutdated(item.last_seen_at, item.posted_at) ? (
+                    <span className="badge seen-changed" title="Dawno wystawione i dawno niepotwierdzone">
+                      nieaktualne?
+                    </span>
+                  ) : (
+                    item.status === "active" &&
+                    daysSince(item.last_seen_at) >= STALE_DAYS && (
+                      <span className="muted small" title="Ostatnie potwierdzenie, że ogłoszenie istnieje">
+                        niesprawdzane {daysSince(item.last_seen_at)} dni
+                      </span>
+                    )
+                  )}
                   <span className="muted">{names.model(item.model_key)}</span>
                   <span className="muted posted" title="Data wystawienia ogłoszenia">
                     {item.posted_at ? `· dodane ${age(item.posted_at)}` : "· data nieznana"}

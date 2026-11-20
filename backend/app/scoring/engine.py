@@ -24,6 +24,11 @@ HIDDEN_DAMAGE_FACTOR = 0.85  # nieznany stan zasilania = ryzyko ukrytej usterki 
 FIRMWARE_LOCK = {"difficulty": "high", "hours": 2.0, "success": 0.85, "parts": (20.0, 60.0)}
 
 
+def is_working(device: ExtractedDevice) -> bool:
+    """Sprawny egzemplarz: bez opisanych usterek, nie "na części", włącza się – ocena jak odsprzedaż."""
+    return not device.faults and not device.is_for_parts and device.powers_on == "yes"
+
+
 def missing_fields(device: ExtractedDevice, price: float | None, catalog: Catalog) -> list[str]:
     model = catalog.by_key(device.model_key)
     missing = []
@@ -37,7 +42,7 @@ def missing_fields(device: ExtractedDevice, price: float | None, catalog: Catalo
         missing.append("firmware_lock")
     if device.powers_on == "unknown":
         missing.append("powers_on")
-    if not device.faults:
+    if not device.faults and not is_working(device):
         missing.append("fault_description")
     if "liquid_damage" in device.faults:
         missing.append("liquid_details")
@@ -132,7 +137,8 @@ def assess(
     parts_min = parts_max = 0.0
     hours = DIAGNOSIS_HOURS
     p_success = 1.0
-    difficulty = "unknown" if not device.faults else "low"
+    working = is_working(device)
+    difficulty = "low" if working or device.faults else "unknown"
     board_faults = []
     for key in device.faults:
         f = catalog.faults.get(key)
@@ -166,7 +172,9 @@ def assess(
         difficulty = "high"
         reasons.append("Hasło firmware (EFI) – wymaga przeprogramowania kości")
 
-    if not device.faults:
+    if working:
+        reasons.append("Sprawny egzemplarz (włącza się, bez opisanych usterek) – zysk z odsprzedaży, bez naprawy")
+    elif not device.faults:
         confidence -= 0.2
         p_success *= 0.6
         reasons.append("Nie udało się ustalić usterki – duża niepewność")

@@ -28,7 +28,12 @@ FAMILIES = [
     ("macbook", re.compile(r"\bmacbook\b")),
 ]
 
-PARTS = re.compile(r"\bna czesci\b|\bdawc\w*|\bczesci zamienne\b|\bna dawce\b")
+PARTS = re.compile(r"\bna czesci\b|\bdawc\w*|\bczesci zamienne\b|\bna dawce\b|\bczesci\b")
+# Nazwa części gdziekolwiek w tytule – taki tytuł nie nadaje się na cenę sprawnego egzemplarza ani okazję
+# ("MacBook Pro M1 a2338 kompletne skrzydło matrycy", "MacBook A1502 … 2 x Topcase")
+PART_IN_TITLE = re.compile(
+    r"plyt\w*|matryc\w*|skrzydl\w*|\bklap[aey]?\b|top ?case\w*|palmrest\w*|korpus\w*|kadlub\w*|podzespol\w*"
+)
 
 # Ogłoszenia kupna ("Skup MacBooków", "Kupię uszkodzonego Maca"). Sprawdzamy tylko tytuł i początek opisu –
 # sklepy sprzedające sprzęt często dopisują w stopce "skupujemy telefony".
@@ -76,7 +81,9 @@ LOCKED = re.compile(
     r"(poprzedni\w*|bylego|innego) wlasciciela|nie (jest|byl\w*) wylogowan\w*|nie da sie wylogowac"
 )
 
-POWERS_ON = re.compile(r"(wlacza|uruchamia|odpala|startuje) sie|\bdziala\b|system wstaje|wchodzi do systemu")
+POWERS_ON = re.compile(
+    r"(wlacza|uruchamia|odpala|startuje) sie|\bdziala\b|system wstaje|wchodzi do systemu|\bsprawn\w*"
+)
 
 
 def _clause_before(text: str, start: int, max_words: int = 3) -> list[str]:
@@ -244,7 +251,8 @@ def looks_like_damaged_mac(title: str, description: str = "") -> bool:
 
 
 def is_mac_title(title: str) -> bool:
-    return any(rx.search(fold(title)) for _, rx in FAMILIES)
+    """Tytuł dotyczy MacBooka (Care zajmuje się tylko MacBookami i ich częściami)."""
+    return is_wanted_title(title)
 
 
 # Czy ogłoszenie w ogóle porusza temat danej blokady – bez tego odpowiedź LLM to zgadywanie
@@ -278,7 +286,127 @@ def is_damage_search(page_url: str | None) -> bool:
 
 def market_device(title: str) -> ExtractedDevice | None:
     """Model + konfiguracja z samego tytułu sprawnego egzemplarza – tylko gdy model jest pewny."""
-    if looks_like_damaged_mac(title) or PARTS.search(fold(title)):
+    t = fold(title)
+    if looks_like_damaged_mac(title) or PARTS.search(t) or PART_IN_TITLE.search(t):
         return None
     d = extract_with_rules(title, "")
     return d if d.model_key and not d.model_guessed else None
+
+
+# Tytuły, których nie chcemy w bazie: akcesoria (etui) i oferty sklepów
+EXCLUDED_TITLE = re.compile(r"\b(etui|sklep)\w*")
+
+
+def excluded_title(title: str) -> str | None:
+    """Powód odrzucenia ogłoszenia po tytule albo None. Care ocenia tylko całe komputery."""
+    m = EXCLUDED_TITLE.search(fold(title))
+    if m:
+        return "akcesorium (etui)" if m.group(1) == "etui" else "oferta sklepu"
+    if is_service_listing(title):
+        return "ogłoszenie serwisu / usługi"
+    if not is_wanted_title(title):
+        return "nie MacBook (iMac, Mac mini lub inny sprzęt)"
+    if (is_part_listing(title) and part_types(title)[:1] == ["accessory"]) or is_accessory_title(title):
+        return "akcesorium (zasilacz, kabel, etui, pudełko…), nie MacBook ani jego część"
+    return None
+
+
+# Akcesoria – nie interesują nas ani jako sprzęt, ani jako części do naprawy
+ACCESSORY_PATTERN = (
+    r"zasilacz\w*|ladowark\w*|kabel\w*|\bkabl\w*|przewod\w*|adapter\w*|\bhub\w*|przejsciowk\w*|"
+    r"stacj\w* dokuj\w*|\btorb\w*|plecak\w*|pokrowc\w*|pokrowiec|\bcase\b|\bsleeve\b|\bcover\b|oslon\w*|"
+    r"folia\w*|szklo hartowan\w*|filtr\w* prywatyz\w*|podstawk\w*|stojak\w*|uchwyt\w*|podkladk\w*|"
+    r"pudelk\w*|opakowani\w*|naklejk\w*|\bskin\w*|nakladk\w*|\bmysz\w*|magic mouse|\bmonitor\w*|"
+    r"sluchawk\w*|airpods|powerbank\w*|pendrive\w*|czytnik\w*|\bdongle\b|magsafe|"
+    r"klawiatur\w* (bez)?przewodow\w*|(bez)?przewodow\w* klawiatur\w*|klawiatur\w* (usb|bluetooth)"
+)
+_ACCESSORY_RX = re.compile(ACCESSORY_PATTERN)
+# cechy całego komputera w tytule ("MacBook Air M1 8/256 + ładowarka" to nadal MacBook, nie akcesorium)
+_DEVICE_SIGNAL = re.compile(
+    r"\bm[1-5]\b|\bintel\b|\bi[3579]\b|\bcore\b|\b\d{1,2} ?gb\b|\b\d{3,4} ?gb\b|\b[12] ?tb\b|\bssd\b|"
+    r"\b20[01]\d\b|\b202\d\b|\blaptop\w*|\bkomputer\w*|uszkodz\w*|na czesci|retina|touch ?bar"
+)
+WANTED_FAMILIES = {"macbook", "macbook_air", "macbook_pro"}
+
+
+def is_accessory_title(title: str) -> bool:
+    """Akcesorium wymienione po nazwie MacBooka ("MacBook Pro zasilacz 85W"), gdy w tytule brak cech komputera."""
+    t = fold(title)
+    return bool(_ACCESSORY_RX.search(t)) and not _DEVICE_SIGNAL.search(t)
+
+
+def is_wanted_title(title: str) -> bool:
+    """Tylko MacBooki (Air / Pro / MacBook) – także rozpoznane po samym numerze A ("Matryca A1932")."""
+    t = fold(title)
+    family = next((name for name, rx in FAMILIES if rx.search(t)), None)
+    if family is None:
+        a = A_NUMBER.search(t)
+        model = load_catalog().by_a_number(f"A{a.group(1)}") if a else None
+        family = model.family if model else None
+    return family in WANTED_FAMILIES
+
+
+# Ogłoszenia samych części / akcesoriów (nie całego komputera). Rozpoznajemy po tytule:
+# - część wymieniona PRZED nazwą komputera: "Płyta główna MacBook Pro", "Oryginalny Apple SSD 256GB A1708 MacBook",
+# - albo "do / dla / z MacBooka": "Wyświetlacz 15 cali do MacBook Pro", "Bateria z MacBook Air".
+PART_NOUN = (
+    r"plyt\w*|matryc\w*|ekran\w*|wyswietlacz\w*|lcd|skrzydl\w*|klap\w*|top ?case\w*|palmrest\w*|obudow\w*|"
+    r"korpus\w*|klawiatur\w*|klawisz\w*|keycap\w*|bateri\w*|akumulator\w*|zasilacz\w*|ladowark\w*|dysk\w*|ssd|"
+    r"pamiec\w*|wentylator\w*|chlodzeni\w*|glosnik\w*|kamer\w*|tasm\w*|gladzik\w*|trackpad\w*|touch ?pad\w*|"
+    r"touch ?bar\w*|zawias\w*|pokryw\w*|spod\w*|oslon\w*|folia\w*|kabel\w*|kabl\w*|przewod\w*|przejsciowk\w*|"
+    r"adapter\w*|hub\w*|stacj\w* dokuj\w*|torb\w*|plecak\w*|pokrowc\w*|pokrowiec|case|czesc\w*|podzespol\w*|"
+    r"logic ?board|board|srub\w*|nozk\w*|pudelk\w*|opakowani\w*|podstawk\w*|zlacz\w*"
+)
+_PART = re.compile(rf"\b({PART_NOUN})\b")
+_FOR_MAC = re.compile(r"\b(do|dla|z|ze|od|pod|kompatybiln\w* z) (apple )?(macbook\w*|mac ?book\w*|imac\w*|mac ?mini)")
+_MAC_WORD = re.compile(r"\b(macbook\w*|mac ?book\w*|macboo|imac\w*|mac ?mini)\b")
+# drobiazgi, które w tytule całego komputera praktycznie się nie pojawiają
+_ACCESSORY_ANYWHERE = re.compile(r"\b(srub\w*|keycap\w*|podstawk\w*)\b")
+# ogłoszenia serwisów / usług, nie sprzedaży sprzętu
+_SERVICE_START = re.compile(r"^\W*(naprawa|napraw|serwis\w*|wymiana)\b")
+_SERVICE_WORD = re.compile(r"\bserwis\w*")
+
+
+def is_part_listing(title: str) -> bool:
+    t = fold(title)
+    if _FOR_MAC.search(t) or _ACCESSORY_ANYWHERE.search(t):
+        return True
+    m = _MAC_WORD.search(t)
+    prefix = t[: m.start()] if m else t  # bez słowa "MacBook" (np. "Air 13.6 … obudowa") – patrzymy na cały tytuł
+    return bool(_PART.search(prefix))
+
+
+def is_service_listing(title: str) -> bool:
+    """"Serwis Apple MacBook…", "Naprawa laptopów…" – ale nie "MacBook Air 2012 … zalecany serwis"."""
+    t = fold(title)
+    if _SERVICE_START.search(t):
+        return True
+    m = _MAC_WORD.search(t)
+    return bool(m and _SERVICE_WORD.search(t[: m.start()]))
+
+
+# Typ części z tytułu ogłoszenia części. Klucze jak w donors.PART_NAMES; "mixed" = zestaw części,
+# "accessory" = akcesoria (nie przyjmujemy ich do bazy).
+PART_TYPE_PATTERNS = {
+    "logic_board": r"plyt\w* glown\w*|\bplyt[aey]\b|\blogic ?board\b|\bboard\b",
+    "display": r"matryc\w*|\bekran\w*|wyswietlacz\w*|\blcd\b|skrzydl\w*|\bklap[aey]?\b|\bklapa\w*",
+    "top_case": r"top ?case\w*|palmrest\w*|klawiatur\w*|klawisz\w*|keycap\w*",
+    "battery": r"bateri\w*|akumulator\w*",
+    "trackpad": r"gladzik\w*|trackpad\w*|touch ?pad\w*",
+    "io_board": r"plytk\w*|port\w* ladowani\w*|gniazd\w*|i/?o board",
+    "housing": r"obudow\w*|korpus\w*|pokryw\w*|\bspod\w*|kadlub\w*",
+    "storage": r"\bdysk\w*|\bssd\b",
+    "ram": r"\bpamiec\w*|\bram\b",
+    "fan": r"wentylator\w*|chlodzeni\w*",
+    "small_parts": r"glosnik\w*|kamer\w*|tasm\w*|zawias\w*|srub\w*|nozk\w*|zlacz\w*|touch ?bar\w*",
+    "mixed": r"\bczesci\b|\bczesc\b|podzespol\w*|\bzestaw\w*",  # nie "częściowo"
+    "accessory": ACCESSORY_PATTERN,
+}
+_PART_TYPE_RX = {k: re.compile(v) for k, v in PART_TYPE_PATTERNS.items()}
+
+
+def part_types(title: str) -> list[str]:
+    """Typy części w kolejności wystąpienia w tytule (pierwszy = główny)."""
+    t = fold(title)
+    found = [(m.start(), k) for k, rx in _PART_TYPE_RX.items() if (m := rx.search(t))]
+    return [k for _, k in sorted(found)]

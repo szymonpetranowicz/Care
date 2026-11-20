@@ -1,3 +1,4 @@
+import { STALE_DAYS } from "./labels";
 import type { Difficulty, ListingSummary } from "./types";
 
 export interface Filters {
@@ -11,6 +12,8 @@ export interface Filters {
   icloud: "any" | "not_locked" | "confirmed";
   maxAgeDays: string;
   seen: "any" | "unseen" | "seen";
+  fresh: "any" | "fresh" | "stale";
+  condition: "any" | "damaged" | "working" | "unknown";
 }
 
 export const EMPTY_FILTERS: Filters = {
@@ -24,6 +27,8 @@ export const EMPTY_FILTERS: Filters = {
   icloud: "any",
   maxAgeDays: "",
   seen: "any",
+  fresh: "any",
+  condition: "any",
 };
 
 export const SOURCES: Record<string, string> = {
@@ -70,6 +75,11 @@ export function applyFilters(items: ListingSummary[], f: Filters, modelName: (k:
     if (f.icloud === "confirmed" && i.icloud_lock !== "no") return false;
     if (f.seen === "unseen" && i.viewed_at && !i.changed_since_view) return false;
     if (f.seen === "seen" && !i.viewed_at) return false;
+    if (f.condition !== "any" && i.condition !== f.condition) return false;
+    if (f.fresh !== "any") {
+      const stale = (now - new Date(i.last_seen_at).getTime()) / 86_400_000 >= STALE_DAYS;
+      if (f.fresh === "fresh" ? stale : !stale) return false;
+    }
     if (maxAge != null) {
       if (!i.posted_at) return false;
       if ((now - new Date(i.posted_at).getTime()) / 86_400_000 > maxAge) return false;
@@ -88,7 +98,9 @@ export function activeCount(f: Filters): number {
     (f.minProfit ? 1 : 0) +
     (f.icloud !== "any" ? 1 : 0) +
     (f.maxAgeDays ? 1 : 0) +
-    (f.seen !== "any" ? 1 : 0)
+    (f.seen !== "any" ? 1 : 0) +
+    (f.fresh !== "any" ? 1 : 0) +
+    (f.condition !== "any" ? 1 : 0)
   );
 }
 

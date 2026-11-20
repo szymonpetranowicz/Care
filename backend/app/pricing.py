@@ -79,12 +79,43 @@ def stats_from_prices(base_prices: list[float]) -> ReferenceStats:
     return ReferenceStats(len(vals), round(lo), round(hi), len(vals) >= MIN_REFERENCES)
 
 
-def reference_stats(session: Session, model_key: str | None) -> ReferenceStats | None:
-    from app.models import ReferencePrice  # import lokalny – unikamy cyklu modułów
+def market_prices(session: Session, model_key: str) -> dict[str, float]:
+    """Ceny sprawnych egzemplarzy z naszej bazy (adres → cena w konfiguracji bazowej).
 
+    - ceny zapisane z list wyników / ręcznie (ReferencePrice),
+    - sprawne MacBooki w Care (treść przeczytana: bez usterek, włącza się, model pewny),
+    - bez ogłoszeń, które po przeczytaniu treści okazały się uszkodzone (cena z tytułu była myląca).
+    """
+    from app.knowledge.catalog import load_catalog  # importy lokalne – unikamy cyklu modułów
+    from app.models import Device, Listing, ReferencePrice
+
+    model = load_catalog().by_key(model_key)
+    refs = session.execute(
+        select(ReferencePrice.url, ReferencePrice.base_price_pln).where(ReferencePrice.model_key == model_key)
+    ).all()
+    out = {url or f"ref:{i}": float(price) for i, (url, price) in enumerate(refs)}
+
+    care = session.execute(
+        select(
+            Listing.url, Listing.price_pln, Device.faults, Device.is_for_parts, Device.powers_on,
+            Device.model_guessed, Device.ram_gb, Device.storage_gb,
+        )
+        .join(Device, Device.listing_id == Listing.id)
+        .where(Device.model_key == model_key, Listing.kind == "device", Listing.url.is_not(None))
+    ).all()
+    for url, price, faults, for_parts, powers_on, guessed, ram, storage in care:
+        damaged = bool(faults) or for_parts or powers_on == "no"
+        if damaged:
+            out.pop(url, None)  # z tytułu wyglądało na sprawny, treść mówi co innego
+        elif powers_on == "yes" and not guessed and price and model:
+            lo, hi = model.working
+            if 0.4 * lo <= float(price) <= 1.8 * hi:
+                factor, _ = config_factor(model, ram, storage)
+                out[url] = round(float(price) / factor)
+    return out
+
+
+def reference_stats(session: Session, model_key: str | None) -> ReferenceStats | None:
     if not model_key:
         return None
-    prices = session.scalars(
-        select(ReferencePrice.base_price_pln).where(ReferencePrice.model_key == model_key)
-    ).all()
-    return stats_from_prices([float(p) for p in prices])
+    return stats_from_prices(list(market_prices(session, model_key).values()))

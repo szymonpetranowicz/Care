@@ -91,6 +91,33 @@ export function FilterPanel({ value: f, onChange, open, onToggle, shown, total }
             </Pill>
           </Group>
 
+          <Group label="Stan">
+            <Pill on={f.condition === "any"} onClick={() => set("condition", "any")}>
+              wszystkie
+            </Pill>
+            <Pill on={f.condition === "damaged"} onClick={() => set("condition", "damaged")}>
+              uszkodzone
+            </Pill>
+            <Pill on={f.condition === "working"} onClick={() => set("condition", "working")}>
+              sprawne
+            </Pill>
+            <Pill on={f.condition === "unknown"} onClick={() => set("condition", "unknown")}>
+              stan nieznany
+            </Pill>
+          </Group>
+
+          <Group label="Aktualność">
+            <Pill on={f.fresh === "any"} onClick={() => set("fresh", "any")}>
+              wszystkie
+            </Pill>
+            <Pill on={f.fresh === "fresh"} onClick={() => set("fresh", "fresh")}>
+              potwierdzone ≤ 7 dni
+            </Pill>
+            <Pill on={f.fresh === "stale"} onClick={() => set("fresh", "stale")}>
+              niesprawdzane &gt; 7 dni
+            </Pill>
+          </Group>
+
           <Group label="Przeglądanie">
             <Pill on={f.seen === "any"} onClick={() => set("seen", "any")}>
               wszystkie

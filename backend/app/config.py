@@ -33,9 +33,18 @@ class Settings(BaseSettings):
         "macbook zalany",
         "macbook nie włącza się",
         "macbook zbity ekran",
-        "imac uszkodzony",
-        "mac mini uszkodzony",
     ]
+
+    # Poczta z powiadomieniami OLX / Allegro (IMAP, tylko odczyt)
+    imap_enabled: bool = False
+    imap_host: str = "imap.gmail.com"
+    imap_port: int = 993
+    imap_user: str = ""
+    imap_password: str = ""  # w Gmailu: hasło aplikacji (wymaga weryfikacji dwuetapowej)
+    imap_folder: str = "INBOX"
+    imap_poll_minutes: int = 15
+    imap_days: int = 7  # ile dni wstecz przeglądać
+    imap_senders: list[str] = ["olx.pl", "allegro.pl", "allegrolokalnie.pl"]
 
     # Zdjęcia (lokalny katalog; w kontenerze wolumen /data/photos)
     photos_dir: str = "./data/photos"

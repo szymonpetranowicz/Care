@@ -12,12 +12,43 @@
       .status { margin-top: 8px; font-size: 13px; }
       .ok { color: #15803d; } .bad { color: #b91c1c; }
       p.hint { color: #6a7380; font-size: 12px; }
+      .tabs-box { border-bottom: 1px solid #e2e5ea; padding-bottom: 10px; margin-bottom: 12px; }
+      .ui-box { border-bottom: 1px solid #e2e5ea; padding-bottom: 6px; margin-bottom: 12px; }
+      select { width: 100%; padding: 6px 8px; margin-top: 3px; border: 1px solid #d4d8de; border-radius: 7px; font: inherit; }
+      .tabs-box button { margin-top: 0; width: 100%; }
+      button.secondary { background: #fff; color: #15803d; }
       label.check { display: flex; gap: 8px; align-items: flex-start; color: #1b1f24; font-size: 13px; margin-top: 4px; }
       label.check input { width: auto; margin-top: 3px; }
     </style>
   </head>
   <body>
     <h1>I'll take care</h1>
+    <div class="tabs-box">
+      <button id="close-collected" class="secondary">Zamknij zebrane karty</button>
+      <p class="hint" id="close-info">Zamyka karty OLX / Allegro, z których dane trafiły już do Care (skrót: Alt+Shift+X).</p>
+      <button id="promote-opened" class="secondary" style="margin-top:8px">Dodaj do Care otwarte wcześniej</button>
+      <p class="hint" id="promote-info">Ogłoszenia z kolejki otwarte w tej sesji przeglądarki, które nie trafiły do
+        Care – dodane z danych listy (oznaczone „tylko z tytułu”).</p>
+      <p class="hint"><strong>Alt+Shift+N</strong> – otwiera kolejne 10 ogłoszeń z kolejki „Nowe” (w ostatnio używanym
+        trybie). Licznik na ikonie pokazuje, ile kart z porcji jeszcze się zbiera; „✓” = porcja gotowa.</p>
+    </div>
+    <div class="ui-box">
+      <label>
+        Interfejs na stronach OLX / Allegro
+        <select id="ui-mode">
+          <option value="full">pełny (przycisk, znaczniki, pasek kolejki)</option>
+          <option value="mini">zwinięty (małe kółko „C”, rozwija się po kliknięciu)</option>
+          <option value="hidden">ukryty (działa w tle – stan na ikonie rozszerzenia)</option>
+        </select>
+      </label>
+      <label>
+        Położenie
+        <select id="ui-side">
+          <option value="right">prawy dolny róg</option>
+          <option value="left">lewy dolny róg (nie zasłania czatu OLX)</option>
+        </select>
+      </label>
+    </div>
     <label>
       Adres API Care
       <input id="api" placeholder="http://localhost:8080/api" />
@@ -43,6 +74,13 @@
       <span>
         <strong>Zbieraj nowe z wyników wyszukiwania</strong> – Maki widoczne na otwartej liście wyników trafiają
         do kolejki „Nowe w wynikach” w Care (tylko tytuł, cena, link).
+      </span>
+    </label>
+    <label class="check">
+      <input id="autoclose" type="checkbox" />
+      <span>
+        <strong>Zamykaj automatycznie zebrane ogłoszenia</strong> – karta ogłoszenia w tle zamyka się kilka sekund
+        po zapisaniu danych w Care. Nigdy karta, którą oglądasz, i nigdy lista wyników.
       </span>
     </label>
     <button id="save">Zapisz i sprawdź połączenie</button>

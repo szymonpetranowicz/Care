@@ -85,3 +85,13 @@ def test_market_search_detection():
     assert d and d.model_key == "mba_13_m1" and d.ram_gb == 16
     assert market_device("MacBook Air M1 zbity ekran") is None
     assert market_device("MacBook Pro 2017") is None  # model niepewny (13" czy 15")
+
+
+def test_part_titles_are_not_market_prices():
+    from app.extraction.rules import looks_like_damaged_mac, market_device
+
+    assert market_device("Macbook Pro TouchBar a1707 15.4” Części") is None
+    assert looks_like_damaged_mac("Macbook Pro TouchBar a1707 15.4” Części")
+    assert market_device("Apple Macbook Pro M1 a2338 space grey kompletne skrzydło matrycy") is None
+    assert market_device("Macbook A1502 Retina części 2 x Topcase gładzik klawiatura ok") is None
+    assert market_device("MacBook Air M1 8GB 256GB, bateria 90%, ładowarka") is not None

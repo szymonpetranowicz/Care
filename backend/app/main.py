@@ -1,40 +1,45 @@
 import hashlib
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, selectinload
 
+from app.config import get_settings
 from app.db import SessionLocal, get_session
 from app.donors import PART_NAMES, Match, Unit, hardware, inventory, match, needed_parts, rank
 from app.extraction.llm import extract_with_llm, merge
 from app.extraction.rules import (
+    excluded_title,
     extract_with_rules,
     is_buy_request,
-    is_damage_search,
     is_mac_title,
-    looks_like_damaged_mac,
-    market_device,
+    is_part_listing,
 )
 from app.knowledge.catalog import load_catalog
+from app.mail_ingest import MailError, check_mailbox, process_message
 from app.models import (
     Assessment,
     Listing,
     ListingPhoto,
     Outcome,
     PendingListing,
+    ProcessedEmail,
     ReferencePrice,
     SellerAnswer,
     SellerQuestion,
 )
+from app.parts_search import find_parts, parse_query
 from app.photos import PhotoError, download_photos, save_photo, storage
 from app.pipeline import ingest, process, rescore_model, run_scrape
 from app.pricing import config_factor, reference_stats
+from app.results_ingest import Item, ingest_results
+from app.results_ingest import mark_alive as _mark_alive
 from app.schemas import (
     AnswerIn,
     ListingPatchIn,
@@ -46,6 +51,8 @@ from app.schemas import (
     QueueAdvanceIn,
     RawListing,
     ReferencePriceIn,
+    UrlIn,
+    UrlsIn,
 )
 from app.vision import VisionError, analyze_listing
 
@@ -72,6 +79,15 @@ def _price_change(listing: Listing) -> float | None:
     return float(listing.price_pln) - prices[0] or None
 
 
+def _condition(d) -> str:
+    """damaged – usterki / na części / nie włącza się; working – bez usterek i włącza się; unknown – brak danych."""
+    if d is None:
+        return "unknown"
+    if d.faults or d.is_for_parts or d.powers_on == "no":
+        return "damaged"
+    return "working" if d.powers_on == "yes" else "unknown"
+
+
 def _summary(listing: Listing) -> dict:
     a = _latest(listing)
     d = listing.device
@@ -85,7 +101,11 @@ def _summary(listing: Listing) -> dict:
         "location": listing.location,
         "status": listing.status,
         "favorite": listing.favorite,
+        "kind": listing.kind,
+        # dodane z danych listy wyników (bez treści ogłoszenia) – uzupełni się po otwarciu strony
+        "title_only": bool((listing.raw or {}).get("title_only")),
         "viewed_at": listing.viewed_at,
+        "last_seen_at": listing.last_seen_at,  # ostatnie potwierdzenie, że ogłoszenie istnieje
         # treść / cena zmieniła się od ostatniego przejrzenia
         "changed_since_view": bool(
             listing.viewed_at and listing.snapshots and listing.snapshots[-1].captured_at > listing.viewed_at
@@ -94,6 +114,7 @@ def _summary(listing: Listing) -> dict:
         "model_key": d.model_key if d else None,
         "family": d.family if d else None,
         "faults": d.faults if d else [],
+        "condition": _condition(d),
         "icloud_lock": d.icloud_lock if d else "unknown",
         "verdict": a.verdict if a else None,
         "difficulty": a.difficulty if a else None,
@@ -125,6 +146,7 @@ def list_listings(
     difficulty: str | None = None,
     sort: Literal["profit", "easy", "posted", "seen"] = "profit",
     status: Literal["active", "bought", "archived", "favorites", "all"] = "active",
+    kind: Literal["device", "part"] = "device",
     limit: int = 50,
     offset: int = 0,
 ):
@@ -134,6 +156,7 @@ def list_listings(
         selectinload(Listing.stored_photos),
         selectinload(Listing.snapshots),
     )
+    query = query.where(Listing.kind == kind)
     if status == "favorites":  # ulubione z każdego statusu
         query = query.where(Listing.favorite.is_(True))
     elif status == "archived":  # archiwum = ręcznie ukryte + zniknięte ze źródła
@@ -157,6 +180,23 @@ def list_listings(
         key = "posted_at" if sort == "posted" else "first_seen_at"
         rows.sort(key=lambda r: (r[key] is None, -(r[key].timestamp() if r[key] else 0)))
     return {"total": len(rows), "items": rows[offset : offset + limit]}
+
+
+@app.get("/listings/check-queue")
+def check_queue(session: SessionDep, limit: int = 10, exclude: str = ""):
+    """Najdawniej potwierdzone aktywne ogłoszenia – do ręcznego sprawdzenia aktualności (otwiera użytkownik)."""
+    excluded = {int(x) for x in exclude.split(",") if x.strip().isdigit()}
+    cutoff = datetime.now(UTC) - CHECK_AFTER
+    q = (
+        select(Listing)
+        .where(Listing.status == "active", Listing.url.is_not(None), Listing.last_seen_at < cutoff)
+        .order_by(Listing.last_seen_at.asc(), Listing.id)
+    )
+    rows = [r for r in session.scalars(q).all() if r.id not in excluded]
+    return {
+        "total": len(rows),
+        "items": [{"id": r.id, "url": r.url, "title": r.title, "last_seen_at": r.last_seen_at} for r in rows[:limit]],
+    }
 
 
 @app.get("/listings/{listing_id}")
@@ -209,13 +249,27 @@ def import_listing(body: ManualListingIn, session: SessionDep):
     existing = session.scalar(
         select(Listing).where(Listing.source == body.source, Listing.external_id == external_id)
     )
+    # pozycja z kolejki "Nowe" – po otwarciu i sprawdzeniu przez rozszerzenie znika z kolejki (dodana czy nie)
+    pending = session.scalar(select(PendingListing).where(PendingListing.url == url)) if url else None
+    if pending is not None and pending.opened_at is None:
+        pending.opened_at = datetime.now(UTC)
+        session.commit()
+
+    def rejected(reason: str, message: str | None = None):
+        if body.auto:
+            return {"skipped": reason}
+        raise HTTPException(422, message or f"Care nie dodaje takich ogłoszeń: {reason}")
+
     if existing is None:
+        if reason := excluded_title(body.title):
+            return rejected(reason)
         if is_buy_request(body.title, body.description):
-            if body.auto:
-                return {"skipped": "ogłoszenie skupu / kupna"}
-            raise HTTPException(422, "To ogłoszenie skupu / kupna, a nie sprzedaży – Care go nie dodaje")
-        if body.auto and not looks_like_damaged_mac(body.title, body.description):
-            return {"skipped": "nie wygląda na uszkodzony komputer Apple"}
+            return rejected(
+                "ogłoszenie skupu / kupna", "To ogłoszenie skupu / kupna, a nie sprzedaży – Care go nie dodaje"
+            )
+        if is_part_listing(body.title) and not is_mac_title(body.title):
+            return rejected("część, ale nie do komputera Apple", "To część, ale nie do komputera Apple")
+        # automatyczne dodawanie przyjmuje każdego MacBooka (uszkodzonego i sprawnego) – filtrowanie w Care
     raw = RawListing(
         source=body.source,
         external_id=external_id,
@@ -230,8 +284,10 @@ def import_listing(body: ManualListingIn, session: SessionDep):
         params=body.params,
     )
     listing, changed = ingest(session, raw)
+    if existing is None:
+        listing.kind = "part" if is_part_listing(body.title) else "device"
     session.flush()
-    if changed or not listing.assessments:
+    if changed or (not listing.assessments and listing.kind == "device") or listing.device is None:
         process(session, listing)
     session.commit()
     return {**get_listing(listing.id, session), "created": existing is None, "reprocessed": changed}
@@ -247,6 +303,43 @@ def update_listing(listing_id: int, body: ListingPatchIn, session: SessionDep):
         listing.favorite = body.favorite
     session.commit()
     return get_listing(listing_id, session)
+
+
+CHECK_AFTER = timedelta(hours=12)  # nie sprawdzamy ponownie ogłoszeń potwierdzonych niedawno
+
+
+@app.post("/listings/{listing_id}/alive")
+def mark_alive(listing_id: int, session: SessionDep):
+    """Rozszerzenie: ogłoszenie otwarte przez użytkownika nadal istnieje."""
+    listing = _load(session, listing_id)
+    _mark_alive(listing, datetime.now(UTC))
+    session.commit()
+    return {"id": listing.id, "status": listing.status, "last_seen_at": listing.last_seen_at}
+
+
+def _gone(listing: Listing) -> dict:
+    if listing.status in ("active", "archived"):  # kupionych nie ruszamy – to nasz sprzęt
+        listing.status = "gone"
+    return {"id": listing.id, "status": listing.status}
+
+
+@app.post("/listings/{listing_id}/gone")
+def mark_gone(listing_id: int, session: SessionDep):
+    """Rozszerzenie: na stronie ogłoszenia widać, że zostało zakończone (albo serwis przekierował gdzie indziej)."""
+    out = _gone(_load(session, listing_id))
+    session.commit()
+    return out
+
+
+@app.post("/listings/gone-by-url")
+def mark_gone_by_url(body: UrlIn, session: SessionDep):
+    """Jak wyżej, gdy rozszerzenie zna tylko adres (zwykłe otwarcie zakończonego ogłoszenia)."""
+    listing = session.scalar(select(Listing).where(Listing.url == normalize_url(body.url)))
+    if listing is None:
+        return {"id": None, "status": None}
+    out = _gone(listing)
+    session.commit()
+    return out
 
 
 @app.post("/listings/{listing_id}/viewed")
@@ -449,7 +542,7 @@ def listing_donors(listing_id: int, session: SessionDep):
         _unit(item)
         for item in session.scalars(
             select(Listing)
-            .where(Listing.status.in_(("active", "bought")), Listing.id != listing_id)
+            .where(Listing.status.in_(("active", "bought")), Listing.id != listing_id, Listing.kind == "device")
             .options(selectinload(Listing.device), selectinload(Listing.assessments))
         ).all()
     ]
@@ -461,6 +554,12 @@ def listing_donors(listing_id: int, session: SessionDep):
         "parts": inventory(me),
         "donors": [_match_out(m, m.unit) for m in donors],
         "recipients": [_match_out(m, m.recipient) for m in recipients],
+        # ogłoszenia samych części pasujące do potrzeb tego egzemplarza
+        "part_offers": [
+            {**o, "part": p, "part_name": PART_NAMES[p]}
+            for p in (needed_parts(me.faults) if me.model_key else [])
+            for o in find_parts(session, me.model_key, p, me.a_number, exclude_id=listing_id, limit=10)["offers"]
+        ],
     }
 
 
@@ -496,6 +595,8 @@ def add_reference_price(body: ReferencePriceIn, background: BackgroundTasks, ses
     catalog = load_catalog()
     if body.model_key and not catalog.by_key(body.model_key):
         raise HTTPException(422, "Nieznany model")
+    if reason := excluded_title(body.title):
+        raise HTTPException(422, f"Care nie zapisuje takich cen: {reason}")
     device = extract_with_rules(body.title, body.description, body.params)
     # LLM tylko gdy reguły nie wystarczą (model albo konfiguracja nieznane)
     if (not body.model_key and not device.model_key) or device.ram_gb is None or device.storage_gb is None:
@@ -551,73 +652,71 @@ def _pending_out(p: PendingListing) -> dict:
         "id": p.id, "source": p.source, "url": p.url, "title": p.title, "price_pln": p.price_pln,
         "photo": p.photo_url, "location": p.location, "posted_at": p.posted_at, "damaged": p.damaged,
         "first_seen_at": p.first_seen_at,
+        "deal": p.deal,
+        "opened_at": p.opened_at,
+        "kind": p.kind,
+        "excluded_reason": p.excluded_reason,
+        "deal_margin": p.deal_margin,
+        "origin": p.origin,
     }
 
 
-def _pending_query(damaged_only: bool):
+PendingFilter = Literal["all", "damaged", "deals", "working", "everything"]
+
+
+def _pending_mode(filter: str | None, damaged_only: bool) -> str:
+    return filter or ("damaged" if damaged_only else "all")
+
+
+def _pending_query(mode: str):
     known = select(Listing.url).where(Listing.url.is_not(None))
     q = select(PendingListing).where(PendingListing.dismissed.is_(False), PendingListing.url.not_in(known))
-    if damaged_only:
+    if mode == "everything":  # surowe dane: wszystko, co rozszerzenie zobaczyło (także części i odfiltrowane)
+        return q
+    # kolejka do przejrzenia: bez ogłoszeń już otwartych i sprawdzonych przez rozszerzenie
+    q = q.where(PendingListing.kind == "device", PendingListing.opened_at.is_(None))
+    if mode == "damaged":
         q = q.where(PendingListing.damaged.is_(True))
+    elif mode == "deals":
+        q = q.where(PendingListing.deal.is_(True))
+    elif mode == "working":
+        q = q.where(PendingListing.damaged.is_(False))
     return q
 
 
 @app.post("/pending")
 def add_pending(body: PendingBatchIn, background: BackgroundTasks, session: SessionDep):
-    """Lista wyników wyszukiwania, którą użytkownik ma otwartą. Zapisuje tylko Maki niebędące skupem."""
-    now = datetime.now(UTC)
-    known_urls = set(session.scalars(select(Listing.url).where(Listing.url.is_not(None))).all())
-    stats = {"received": len(body.items), "new": 0, "in_care": 0, "skipped": 0, "market": 0}
-    # Lista wyników dla sprawnego sprzętu (np. "macbook air m1") → ceny rynkowe zamiast kolejki
-    market_search = not is_damage_search(body.page_url)
-    catalog = load_catalog()
-    touched_models: set[str] = set()
-    for item in body.items:
-        url = normalize_url(item.url)
-        if url in known_urls:
-            stats["in_care"] += 1
-            continue
-        if not is_mac_title(item.title) or is_buy_request(item.title):
-            stats["skipped"] += 1
-            continue
-        if market_search and not looks_like_damaged_mac(item.title):
-            if item.price_pln and (dev := market_device(item.title)):
-                model = catalog.by_key(dev.model_key)
-                lo, hi = model.working
-                if 0.4 * lo <= item.price_pln <= 1.8 * hi:  # odsiewa pomyłki ("1 zł", zestawy)
-                    factor, _ = config_factor(model, dev.ram_gb, dev.storage_gb)
-                    ref = session.scalar(select(ReferencePrice).where(ReferencePrice.url == url))
-                    if ref is None:
-                        ref = ReferencePrice(url=url, origin="results")
-                        session.add(ref)
-                    if ref.origin == "results":  # ręcznie zapisanych nie nadpisujemy
-                        ref.model_key, ref.source, ref.title = model.key, body.source, item.title
-                        ref.price_pln, ref.ram_gb, ref.storage_gb = item.price_pln, dev.ram_gb, dev.storage_gb
-                        ref.base_price_pln = round(item.price_pln / factor)
-                        stats["market"] += 1
-                        touched_models.add(model.key)
-            continue  # sprawne egzemplarze nie trafiają do kolejki "Nowe"
-        p = session.scalar(select(PendingListing).where(PendingListing.url == url))
-        if p is None:
-            p = PendingListing(url=url, source=body.source, first_seen_at=now)
-            session.add(p)
-            stats["new"] += 1
-        p.title, p.price_pln, p.photo_url = item.title, item.price_pln, item.photo
-        p.location, p.last_seen_at = item.location, now
-        p.posted_at = item.posted_at or p.posted_at
-        p.damaged = looks_like_damaged_mac(item.title)
+    """Lista wyników wyszukiwania otwarta przez użytkownika (rozszerzenie) – patrz results_ingest."""
+    items = [Item(**i.model_dump()) for i in body.items]
+    stats, touched = ingest_results(session, body.source, items, context=body.page_url, origin="results")
     session.commit()
-    for key in touched_models:
+    for key in touched:
         background.add_task(rescore_model, SessionLocal, key)
-    stats["pending"] = len(session.scalars(_pending_query(False)).all())
+    stats["pending"] = len(session.scalars(_pending_query("all")).all())
     return stats
 
 
+@app.get("/pending/counts")
+def pending_counts(session: SessionDep):
+    """Liczba rekordów w każdym trybie kolejki "Nowe"."""
+    modes = ("damaged", "deals", "working", "all", "everything")
+    counts = {m: session.scalar(select(func.count()).select_from(_pending_query(m).subquery())) for m in modes}
+    # składniki trybu "wszystko": części i odfiltrowane
+    base = _pending_query("everything").subquery()
+    counts["parts"] = session.scalar(select(func.count()).select_from(base).where(base.c.kind == "part"))
+    counts["other"] = session.scalar(select(func.count()).select_from(base).where(base.c.kind == "other"))
+    return counts
+
+
 @app.get("/pending")
-def list_pending(session: SessionDep, damaged_only: bool = False):
-    rows = session.scalars(
-        _pending_query(damaged_only).order_by(PendingListing.first_seen_at.desc(), PendingListing.id.desc())
-    ).all()
+def list_pending(session: SessionDep, damaged_only: bool = False, filter: PendingFilter | None = None):
+    mode = _pending_mode(filter, damaged_only)
+    order = (
+        (PendingListing.deal_margin.desc().nulls_last(), PendingListing.id.desc())
+        if mode == "deals"
+        else (PendingListing.first_seen_at.desc(), PendingListing.id.desc())
+    )
+    rows = session.scalars(_pending_query(mode).order_by(*order)).all()
     return {"total": len(rows), "items": [_pending_out(p) for p in rows]}
 
 
@@ -632,10 +731,49 @@ def dismiss_pending(pending_id: int, session: SessionDep):
 
 
 @app.post("/pending/dismiss-all", status_code=204)
-def dismiss_all_pending(session: SessionDep, damaged_only: bool = False):
-    for p in session.scalars(_pending_query(damaged_only)).all():
+def dismiss_all_pending(session: SessionDep, damaged_only: bool = False, filter: PendingFilter | None = None):
+    for p in session.scalars(_pending_query(_pending_mode(filter, damaged_only))).all():
         p.dismissed = True
     session.commit()
+
+
+@app.post("/pending/promote")
+def promote_pending(body: UrlsIn, session: SessionDep):
+    """Ogłoszenia z kolejki otwarte wcześniej w przeglądarce → do Care z danych kolejki ("tylko z tytułu").
+
+    Bez LLM (same reguły) – szybko; pełna analiza po ponownym otwarciu strony (rozszerzenie uzupełni opis).
+    """
+    known = set(session.scalars(select(Listing.url).where(Listing.url.is_not(None))).all())
+    wanted = {normalize_url(u) for u in body.urls if u}
+    stats = {"received": len(wanted), "added": 0, "already": 0, "not_in_queue": 0, "excluded": 0}
+    rows = session.scalars(select(PendingListing).where(PendingListing.url.in_(wanted))).all()
+    stats["not_in_queue"] = len(wanted) - len(rows)
+    for p in rows:
+        if p.url in known:
+            stats["already"] += 1
+            continue
+        if p.kind == "other":  # akcesoria, nie-MacBooki, skup… – nie do Care
+            stats["excluded"] += 1
+            continue
+        raw = RawListing(
+            source=p.source,
+            external_id=hashlib.sha256(p.url.encode("utf-8")).hexdigest()[:32],
+            url=p.url,
+            title=p.title,
+            price_pln=p.price_pln,
+            location=p.location,
+            posted_at=p.posted_at,
+            photos=[p.photo_url] if p.photo_url else [],
+            raw={"title_only": True},
+        )
+        listing, _ = ingest(session, raw)
+        listing.kind = p.kind
+        session.flush()
+        process(session, listing, use_llm=False)
+        p.opened_at = p.opened_at or datetime.now(UTC)
+        stats["added"] += 1
+    session.commit()
+    return stats
 
 
 @app.post("/pending/advance")
@@ -646,6 +784,74 @@ def advance_queue(body: QueueAdvanceIn, session: SessionDep):
         if current is not None:
             current.dismissed = True
             session.commit()
-    order = (PendingListing.first_seen_at.desc(), PendingListing.id.desc())
-    rows = session.scalars(_pending_query(body.damaged_only).order_by(*order)).all()
+    mode = _pending_mode(body.filter, body.damaged_only)
+    order = (
+        (PendingListing.deal_margin.desc().nulls_last(), PendingListing.id.desc())
+        if mode == "deals"
+        else (PendingListing.first_seen_at.desc(), PendingListing.id.desc())
+    )
+    rows = session.scalars(_pending_query(mode).order_by(*order)).all()
     return {"next": _pending_out(rows[0]) if rows else None, "remaining": len(rows)}
+
+
+# ---------- wyszukiwarka części ----------
+
+
+@app.get("/parts/search")
+def parts_search(session: SessionDep, q: str = "", model_key: str | None = None, part: str | None = None):
+    """'A1989 ekran' (albo model_key + part) → ogłoszenia części, dawcy z bazy, części z list wyników."""
+    q_model, q_a, q_part = parse_query(q) if q else (None, None, None)
+    model_key = model_key or q_model
+    part = part or q_part
+    if not model_key:
+        raise HTTPException(422, "Nie rozpoznano modelu – wpisz numer A (np. A1989) albo wybierz model z listy")
+    if not part or part not in PART_NAMES:
+        raise HTTPException(422, "Nie rozpoznano części – np. ekran, płyta, bateria, klawiatura, gładzik")
+    return {"query_a_number": q_a, **find_parts(session, model_key, part, q_a)}
+
+
+@app.get("/parts/types")
+def parts_types():
+    return [{"part": k, "name": v} for k, v in PART_NAMES.items()]
+
+
+# ---------- poczta: powiadomienia OLX / Allegro ----------
+
+
+@app.get("/mail/status")
+def mail_status(session: SessionDep):
+    s = get_settings()
+    recent = session.scalars(select(ProcessedEmail).order_by(ProcessedEmail.id.desc()).limit(10)).all()
+    user = s.imap_user
+    return {
+        "enabled": s.imap_enabled and bool(s.imap_user and s.imap_password),
+        "account": (user[:2] + "…" + user[user.find("@"):]) if "@" in user else None,
+        "poll_minutes": s.imap_poll_minutes,
+        "recent": [
+            {"subject": e.subject, "received_at": e.received_at, "offers": e.offers, "new": e.new, "deals": e.deals,
+             "processed_at": e.created_at}
+            for e in recent
+        ],
+    }
+
+
+@app.post("/mail/check")
+def mail_check():
+    """Sprawdź skrzynkę teraz (poza cyklem kontenera mail)."""
+    try:
+        return check_mailbox(SessionLocal)
+    except MailError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/mail/import-eml")
+def mail_import_eml(session: SessionDep, file: Annotated[UploadFile, File()]):
+    """Ręczne wgranie zapisanego maila (.eml) – bez IMAP; przydatne do sprawdzenia, czy mail jest rozpoznawany."""
+    raw = file.file.read(5 * 1024 * 1024 + 1)
+    if len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(422, "Plik większy niż 5 MB")
+    stats = process_message(session, raw)
+    session.commit()
+    if not stats:
+        return {"duplicate": True}
+    return stats

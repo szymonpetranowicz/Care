@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import get_settings
 from app.extraction.llm import extract_with_llm, merge
 from app.extraction.notes import apply_user_notes
-from app.extraction.rules import extract_with_rules, is_buy_request
+from app.extraction.rules import excluded_title, extract_with_rules, is_buy_request
 from app.models import Assessment, Device, Listing, ListingSnapshot, SellerQuestion
 from app.pricing import reference_stats
 from app.questions.generator import build_question
@@ -68,8 +68,26 @@ def ingest(session: Session, raw: RawListing) -> tuple[Listing, bool]:
     return listing, changed
 
 
-def process(session: Session, listing: Listing) -> Assessment:
+def process_part(listing: Listing) -> None:
+    """Ogłoszenie części: model / numer A z tytułu i opisu (reguły, bez LLM). Bez wyceny i pytań."""
+    d = extract_with_rules(listing.title, listing.description, listing.params)
+    device = listing.device or Device(listing_id=listing.id)
+    for field in DEVICE_FIELDS:
+        setattr(device, field, getattr(d, field))
+    device.faults = []
+    device.missing_fields = []
+    device.extraction_method = "rules (część)"
+    device.extraction_notes = None
+    device.extracted_at = datetime.now(UTC)
+    listing.device = device
+    listing.needs_processing = False
+
+
+def process(session: Session, listing: Listing, use_llm: bool = True) -> Assessment | None:
     """Ekstrakcja + ocena + ewentualny szkic pytania. Uwzględnia odpowiedzi sprzedającego."""
+    if listing.kind == "part":
+        process_part(listing)
+        return None
     answers = "\n".join(f"Odpowiedź sprzedającego: {a.text}" for a in listing.answers)
     description = f"{listing.description}\n{answers}".strip()
 
@@ -82,7 +100,7 @@ def process(session: Session, listing: Listing) -> Assessment:
             "\n\nUWAGI KUPUJĄCEGO (sprawdzone informacje – mają pierwszeństwo przed opisem "
             f"i odpowiedziami; jeśli przeczą opisowi, wierz uwagom):\n{notes}"
         )
-    llm = extract_with_llm(llm_input)
+    llm = extract_with_llm(llm_input) if use_llm else None
     device_data = merge(rules, llm, llm_input)
     device_data = apply_vision(device_data, listing.vision)
     if notes:
@@ -119,7 +137,7 @@ DEVICE_FIELDS = (
 def rescore(session: Session, listing: Listing) -> Assessment | None:
     """Ponowna ocena bez ekstrakcji (bez LLM) – np. po dodaniu ceny referencyjnej. Szybkie."""
     d = listing.device
-    if d is None:
+    if d is None or listing.kind == "part":
         return None
     device_data = ExtractedDevice(**{f: getattr(d, f) for f in DEVICE_FIELDS})
     price = float(listing.price_pln) if listing.price_pln is not None else None
@@ -185,7 +203,7 @@ def run_scrape(session_factory: sessionmaker, sources: list[str] | None = None) 
         for query in s.scrape_queries:
             try:
                 for raw in adapter.search(query):
-                    if is_buy_request(raw.title, raw.description):
+                    if is_buy_request(raw.title, raw.description) or excluded_title(raw.title):
                         continue  # ogłoszenia skupu to nie oferty sprzedaży
                     with session_factory() as session:
                         _, changed = ingest(session, raw)

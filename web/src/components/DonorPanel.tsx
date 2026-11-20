@@ -45,6 +45,22 @@ export function DonorPanel({ id, version, onSelect }: Props) {
             ) : (
               data.donors.map((m) => <MatchCard key={m.id} m={m} onSelect={onSelect} mode="donor" />)
             )}
+            {data.part_offers.length > 0 && (
+              <>
+                <h4 className="sub">Ogłoszenia samych części</h4>
+                {data.part_offers.map((o) => (
+                  <button key={`${o.part}-${o.id}`} className="match" onClick={() => onSelect(o.id)}>
+                    <div className="row-top">
+                      <span className="row-title">{o.title}</span>
+                      <span className="row-price">{money(o.price_pln)}</span>
+                    </div>
+                    <div className="small">
+                      {o.part_name} · <span className={o.rank === 0 ? "pos" : o.rank >= 2 ? "warn" : "muted"}>{o.compat}</span>
+                    </div>
+                  </button>
+                ))}
+              </>
+            )}
           </>
         )}
       </section>

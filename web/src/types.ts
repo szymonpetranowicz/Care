@@ -14,12 +14,16 @@ export interface ListingSummary {
   location: string | null;
   status: ListingStatus;
   favorite: boolean;
+  kind: "device" | "part";
+  title_only: boolean;
   viewed_at: string | null;
+  last_seen_at: string;
   changed_since_view: boolean;
   photo: string | null;
   model_key: string | null;
   family: string | null;
   faults: string[];
+  condition: "damaged" | "working" | "unknown";
   icloud_lock: TriState;
   verdict: Verdict | null;
   difficulty: Difficulty | null;

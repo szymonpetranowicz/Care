@@ -63,3 +63,17 @@ export function date(iso: string | null | undefined, withTime = false): string {
   if (!iso) return "–";
   return (withTime ? dateTimeFmt : dateFmt).format(new Date(iso));
 }
+
+const DAY = 86_400_000;
+
+/** Ile dni temu ostatnio potwierdzono, że ogłoszenie istnieje. */
+export function daysSince(iso: string | null | undefined): number {
+  return iso ? Math.floor((Date.now() - new Date(iso).getTime()) / DAY) : Infinity;
+}
+
+export const STALE_DAYS = 7;
+
+/** Dawno niepotwierdzone i dawno wystawione – prawdopodobnie już sprzedane. */
+export function likelyOutdated(lastSeen: string | null | undefined, posted: string | null | undefined): boolean {
+  return daysSince(lastSeen) >= STALE_DAYS && (daysSince(posted) >= 30 || daysSince(lastSeen) >= 21);
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Names } from "../App";
 import { api, assetUrl } from "../api";
-import { age, date, DIFFICULTY, MISSING, money, range, TRI, VERDICT } from "../labels";
+import { age, date, daysSince, STALE_DAYS, DIFFICULTY, MISSING, money, range, TRI, VERDICT } from "../labels";
 import type { ListingDetail, Question, VisionResult } from "../types";
 import { FavoriteStar, profitClass } from "./ListingList";
 import { OutcomeForm } from "./OutcomeForm";
@@ -95,6 +95,8 @@ export function ListingDetailView({ id, names, onBack, onChanged, onDeleted }: P
             ) : (
               "nieznana – kliknij „I'll take care” na ogłoszeniu ponownie"
             )}
+            {" · potwierdzone "}
+            <span className={daysSince(data.last_seen_at) >= STALE_DAYS ? "warn" : ""}>{age(data.last_seen_at)}</span>
             {" · w Care od "}
             {date(data.first_seen_at)}
           </p>
@@ -118,6 +120,20 @@ export function ListingDetailView({ id, names, onBack, onChanged, onDeleted }: P
           }
         }}
       />
+
+      {data.title_only && (
+        <div className="banner info">
+          Dodane z listy wyników – <strong>ocena tylko z tytułu</strong>, bez treści ogłoszenia (usterki opisane w
+          treści nie są uwzględnione). Otwórz ogłoszenie z rozszerzeniem, żeby uzupełnić opis i przeliczyć ocenę.
+        </div>
+      )}
+
+      {data.kind === "part" && (
+        <div className="banner info">
+          Ogłoszenie <strong>części</strong>, nie całego komputera – bez wyceny zysku. Pojawia się w „Szukam części” i
+          w rubryce dawców egzemplarzy tego modelu.
+        </div>
+      )}
 
       {error && <div className="banner error">{error}</div>}
 

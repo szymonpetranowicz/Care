@@ -1,4 +1,4 @@
-/* global careExtract, careDetectSource, careExtractResults, careIsResultsPage */
+/* global careExtract, careDetectSource, careExtractResults, careIsResultsPage, careIsEndedOffer */
 
 (() => {
   const VERDICT = { buy: "Kupuj", maybe: "Może", ask: "Dopytaj", donor: "Dawca", skip: "Pomiń" };
@@ -21,6 +21,23 @@
         position: fixed; right: 20px; bottom: 20px; z-index: 2147483646;
         display: flex; align-items: center; gap: 8px;
       }
+      /* tryby wyświetlania (ustawienia rozszerzenia): full | mini | hidden; strona: right | left */
+      .min {
+        border: none; width: 26px; height: 26px; border-radius: 999px; cursor: pointer; font-size: 16px;
+        background: #fff; color: #6a7380; box-shadow: 0 4px 14px rgba(0,0,0,.18); line-height: 1;
+      }
+      .mini-btn {
+        display: none; width: 34px; height: 34px; border-radius: 999px; border: none; cursor: pointer;
+        background: #15803d; color: #fff; font-weight: 700; font-size: 14px; opacity: .8;
+        box-shadow: 0 4px 14px rgba(0,0,0,.25);
+      }
+      .mini-btn:hover { opacity: 1; }
+      :host([data-mode="mini"]) .dock > *:not(.mini-btn) { display: none !important; }
+      :host([data-mode="mini"]) .mini-btn { display: inline-block; }
+      :host([data-mode="mini"]) .panel { display: none !important; }
+      :host([data-mode="hidden"]) .dock, :host([data-mode="hidden"]) .panel { display: none !important; }
+      :host([data-side="left"]) .dock { right: auto; left: 20px; flex-direction: row-reverse; }
+      :host([data-side="left"]) .panel { right: auto; left: 20px; }
       .chip {
         max-width: min(360px, calc(100vw - 200px)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         border: 1px solid rgba(0,0,0,.08); border-radius: 999px; padding: 8px 12px; font-size: 13px; font-weight: 600;
@@ -88,6 +105,8 @@
       </div>
       <button class="chip" hidden></button>
       <button class="fab" part="fab">I'll take care</button>
+      <button class="min" title="Zwiń (tryb wyświetlania zmienisz w ustawieniach rozszerzenia)">–</button>
+      <button class="mini-btn" title="Care – kliknij, aby rozwinąć na tej stronie">C</button>
     </div>
     <div class="panel" hidden></div>
   `;
@@ -95,6 +114,20 @@
   const chip = root.querySelector(".chip");
   const queueBar = root.querySelector(".queue");
   const panel = root.querySelector(".panel");
+  const miniBtn = root.querySelector(".mini-btn");
+
+  // tryb wyświetlania i strona ekranu – z ustawień, zmiany działają od razu na otwartych kartach
+  const UI_DEFAULTS = { uiMode: "full", uiSide: "right" };
+  const applyUi = ({ uiMode, uiSide }) => {
+    host.dataset.mode = uiMode;
+    host.dataset.side = uiSide;
+  };
+  chrome.storage.sync.get(UI_DEFAULTS).then(applyUi);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "sync" && (changes.uiMode || changes.uiSide)) chrome.storage.sync.get(UI_DEFAULTS).then(applyUi);
+  });
+  root.querySelector(".min").onclick = () => chrome.storage.sync.set({ uiMode: "mini" });
+  miniBtn.onclick = () => (host.dataset.mode = "full"); // rozwinięcie tylko na tej stronie
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -242,7 +275,9 @@
           <div class="stat"><small>Pewność oceny</small>${Math.round(a.confidence * 100)}%</div>
         </div>
         <ul>${a.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`
-          : "<p>Brak oceny.</p>"
+          : d.kind === "part"
+            ? "<p>Zapisano jako <strong>część</strong> – bez wyceny. Znajdziesz ją w Care pod „Szukam części”.</p>"
+            : "<p>Brak oceny.</p>"
       }
       ${
         q
@@ -274,8 +309,11 @@
   // Czyta wyłącznie stronę, którą użytkownik sam otworzył – żadnych dodatkowych zapytań do serwisu.
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // znaczniki Care w adresie: #care-queue[-d][-b] (kolejka "Nowe"), #care-check-<id>[-b] (sprawdzanie aktualności)
+  const CARE_MARK = /#care-[\w-]*$/;
 
   function setChip(text, cls, title, onClick) {
+    miniBtn.title = `Care: ${text}`; // w trybie zwiniętym stan widać po najechaniu na "C"
     chip.textContent = text;
     chip.className = `chip ${cls || ""}`;
     chip.title = title || "";
@@ -287,18 +325,18 @@
     const { autoImport: enabled } = await chrome.storage.sync.get({ autoImport: false });
     if (!enabled) return;
     await sleep(2500); // strony SPA dorysowują treść po zmianie adresu
-    if (location.href.replace(/#care-queue(-d)?(-b)?$/, "") !== href) return;
+    if (location.href.replace(CARE_MARK, "") !== href) return;
     let d = careExtract();
     if (!d.title || !d.description) {
       await sleep(2500);
-      if (location.href.replace(/#care-queue(-d)?(-b)?$/, "") !== href) return;
+      if (location.href.replace(CARE_MARK, "") !== href) return;
       d = careExtract();
     }
     if (!d.title) return;
 
     setChip("Care: sprawdzam…", "busy");
     const res = await chrome.runtime.sendMessage({ type: "import", payload: { ...d, auto: true } });
-    if (location.href.replace(/#care-queue(-d)?(-b)?$/, "") !== href) return; // użytkownik przeszedł już do innego ogłoszenia
+    if (location.href.replace(CARE_MARK, "") !== href) return; // użytkownik przeszedł już do innego ogłoszenia
     if (!res?.ok) {
       setChip("Care: błąd", "err", res?.error, () => setChip(res?.error || "błąd", "err"));
       return;
@@ -306,12 +344,15 @@
     const data = res.data;
     if (data.skipped) {
       setChip("Care: pominięto", "muted", `Nie dodano – ${data.skipped}. Możesz dodać ręcznie przyciskiem.`);
-      setTimeout(() => location.href.replace(/#care-queue(-d)?(-b)?$/, "") === href && (chip.hidden = true), 6000);
+      setTimeout(() => location.href.replace(CARE_MARK, "") === href && (chip.hidden = true), 6000);
       return;
     }
     const a = data.assessments?.[0];
     const profit = !a ? "" : a.expected_profit_max == null ? " · brak wyceny" : ` · ${range(a.expected_profit_min, a.expected_profit_max)}`;
-    const label = `${data.created ? "+ dodano" : "✓ w Care"}${a ? ` · ${VERDICT[a.verdict]}` : ""}${profit}`;
+    const label =
+      data.kind === "part"
+        ? `${data.created ? "+ dodano" : "✓ w Care"} · część`
+        : `${data.created ? "+ dodano" : "✓ w Care"}${a ? ` · ${VERDICT[a.verdict]}` : ""}${profit}`;
     setChip(label, a ? `v-${a.verdict}` : "", "Kliknij, aby zobaczyć ocenę", () => {
       showResult(data, res.uiUrl);
       panel.hidden = false;
@@ -327,7 +368,7 @@
 
   let resultsObserver = null;
   const sentUrls = new Set();
-  let resultsStats = { seen: 0, fresh: 0, pending: null };
+  let resultsStats = {};
 
   async function scanResults(href) {
     if (location.href !== href || !careIsResultsPage()) return;
@@ -344,17 +385,30 @@
       setChip("Care: błąd", "err", res?.error);
       return;
     }
-    resultsStats.seen += res.data.received;
-    resultsStats.fresh += res.data.new;
-    resultsStats.pending = res.data.pending;
-    resultsStats.market = (resultsStats.market || 0) + (res.data.market || 0);
+    // sumy dla tej listy wyników (kolejne porcje dochodzą przy przewijaniu)
+    const d = res.data;
+    for (const k of ["received", "new", "in_care", "damaged", "working", "deals", "parts", "market", "skipped"]) {
+      resultsStats[k] = (resultsStats[k] || 0) + (d[k] || 0);
+    }
+    resultsStats.reasons = resultsStats.reasons || {};
+    for (const [r, n] of Object.entries(d.skip_reasons || {})) resultsStats.reasons[r] = (resultsStats.reasons[r] || 0) + n;
+    resultsStats.pending = d.pending;
+    const st = resultsStats;
+    const parts = [
+      st.damaged && `${st.damaged} uszkodz.`,
+      st.working && `${st.working} sprawnych${st.deals ? ` (${st.deals} okazji)` : ""}`,
+      st.parts && `${st.parts} części`,
+      st.in_care && `${st.in_care} już w Care`,
+      st.skipped && `${st.skipped} innych (zapisane, odfiltrujesz później)`,
+    ].filter(Boolean);
+    const reasons = Object.entries(st.reasons).map(([r, n]) => `${r}: ${n}`).join(", ");
     const uiUrl = res.uiUrl;
     setChip(
-      resultsStats.market
-        ? `Care: ${resultsStats.market} cen rynkowych zapisanych · ${resultsStats.pending} w kolejce`
-        : `Care: ${resultsStats.seen} w wynikach · ${resultsStats.fresh} nowych · ${resultsStats.pending} do sprawdzenia`,
-      resultsStats.fresh || resultsStats.market ? "v-buy" : "muted",
-      "Kliknij, aby otworzyć listę „Nowe w wynikach” w Care",
+      `Care: ${st.received} ogł. → ${parts.join(" · ") || "nic nowego"}`,
+      st.new ? "v-buy" : "muted",
+      `Nowych w Care: ${st.new}. W kolejce „Nowe”: ${st.pending}.` +
+        (reasons ? ` Poza filtrami (też zapisane) – ${reasons}.` : "") +
+        " Kliknij, aby otworzyć kolejkę w Care.",
       () => window.open(`${uiUrl}#/pending`, "_blank", "noopener"),
     );
   }
@@ -367,7 +421,7 @@
     if (!host.isConnected) document.documentElement.appendChild(host);
     fab.hidden = true; // przycisk "I'll take care" dotyczy pojedynczej oferty
     sentUrls.clear();
-    resultsStats = { seen: 0, fresh: 0, pending: null };
+    resultsStats = {};
     await scanResults(href);
     // kolejne wyniki dociągane przy przewijaniu – sprawdzamy po chwili ciszy
     let timer = null;
@@ -383,17 +437,19 @@
   // Tryb włącza znacznik #care-queue w adresie (dodaje go aplikacja Care). Każde przejście dalej to kliknięcie
   // użytkownika – rozszerzenie niczego nie otwiera samo.
 
-  const QUEUE_MARK = /#care-queue(-d)?(-b)?$/;
-  const queueMode = () => location.hash.match(/^#care-queue(-d)?(-b)?$/);
+  const QUEUE_MARK = CARE_MARK;
+  // przyrostek trybu kolejki: -d = z oznakami usterki, -o = okazje (sprawne poniżej rynku), brak = wszystkie
+  const QUEUE_FILTERS = { "": "all", "-d": "damaged", "-o": "deals", "-w": "working", "-a": "everything" };
+  const queueMode = () => location.hash.match(/^#care-queue(-d|-o|-w|-a)?(-b)?$/);
 
   async function advanceQueue(currentUrl) {
     const m = queueMode();
-    const damagedOnly = !!(m && m[1]);
+    const suffix = (m && m[1]) || "";
     const next = queueBar.querySelector(".next");
     next.disabled = true;
     const res = await chrome.runtime.sendMessage({
       type: "queue",
-      payload: { current_url: currentUrl, damaged_only: damagedOnly },
+      payload: { current_url: currentUrl, filter: QUEUE_FILTERS[suffix] },
     });
     next.disabled = false;
     if (!res?.ok) {
@@ -405,18 +461,19 @@
       next.hidden = true;
       return;
     }
-    location.href = `${res.data.next.url}#care-queue${damagedOnly ? "-d" : ""}`;
+    location.href = `${res.data.next.url}#care-queue${suffix}`;
   }
 
   const BATCH_SIZE = 10; // górna granica: tyle, ile człowiek otwiera ręcznie z Ctrl – nie masowe pobieranie
 
-  async function openBatch(currentUrl, damagedOnly, count = BATCH_SIZE) {
+  async function openBatch(currentUrl, suffix, count = BATCH_SIZE) {
     const btn = queueBar.querySelector(".batch");
     btn.disabled = true;
     const res = await chrome.runtime.sendMessage({
       type: "openBatch",
       exclude: currentUrl,
-      damagedOnly,
+      suffix,
+      filter: QUEUE_FILTERS[suffix],
       count,
     });
     btn.disabled = false;
@@ -439,22 +496,80 @@
     next.hidden = false;
     const currentUrl = location.href.replace(QUEUE_MARK, "");
     next.onclick = () => advanceQueue(currentUrl);
-    queueBar.querySelector(".batch").onclick = () => openBatch(currentUrl, !!m[1]);
+    const suffix = m[1] || "";
+    queueBar.querySelector(".batch").onclick = () => openBatch(currentUrl, suffix);
     if (m[2]) {
       // start z aplikacji ("Otwórz 10 →"): to ogłoszenie + 9 kolejnych; znacznik -b usuwamy od razu,
       // żeby odświeżenie strony nie otworzyło kart ponownie
-      history.replaceState(null, "", `${currentUrl}#care-queue${m[1] ? "-d" : ""}`);
+      history.replaceState(null, "", `${currentUrl}#care-queue${suffix}`);
       lastHref = location.href;
-      openBatch(currentUrl, !!m[1], BATCH_SIZE - 1); // ta karta + 9 = 10
+      openBatch(currentUrl, suffix, BATCH_SIZE - 1); // ta karta + 9 = 10
     }
     queueBar.querySelector(".end").onclick = () => {
       queueBar.hidden = true;
       history.replaceState(null, "", currentUrl);
     };
     // ile zostało (bez bieżącego) – tylko podgląd, bez zmian w kolejce
-    const res = await chrome.runtime.sendMessage({ type: "queueCount", damagedOnly: !!m[1] });
+    const res = await chrome.runtime.sendMessage({ type: "queueCount", filter: QUEUE_FILTERS[suffix] });
     const left = res?.ok ? res.data.total : null;
     queueBar.querySelector(".qtext").textContent = left == null ? "Kolejka" : `Kolejka: ${left} w kolejce`;
+  }
+
+  // ---------- aktualność ogłoszeń ----------
+  // Zakończone ogłoszenie otwarte przez użytkownika → status "zniknęło" w Care. Przy sprawdzaniu z aplikacji
+  // (#care-check-<id>) potwierdzamy też, że ogłoszenie nadal istnieje.
+
+  const checkMark = () => {
+    const m = location.hash.match(/^#care-check-(\d+)(-b)?$/);
+    return m ? { id: Number(m[1]), batch: !!m[2] } : null;
+  };
+
+  async function openCheckBatch(id) {
+    const res = await chrome.runtime.sendMessage({ type: "openCheckBatch", exclude: id, count: 9 });
+    if (res?.ok && res.opened) setChip(`Care: otwarto ${res.opened} kolejnych do sprawdzenia`, "muted");
+  }
+
+  async function checkThenImport(rawHref) {
+    const href = rawHref.replace(CARE_MARK, "");
+    const mark = checkMark();
+    if (mark?.batch) {
+      // start z aplikacji ("Sprawdź aktualność"): ta karta + 9 kolejnych; znacznik -b usuwamy od razu,
+      // żeby odświeżenie strony nie otworzyło kart ponownie
+      history.replaceState(null, "", `${href}#care-check-${mark.id}`);
+      lastHref = location.href;
+      openCheckBatch(mark.id);
+    }
+    await sleep(2500); // treść strony dorysowuje się po załadowaniu
+    if (location.href.replace(CARE_MARK, "") !== href) return;
+    if (careIsEndedOffer()) {
+      const res = await chrome.runtime.sendMessage(
+        mark ? { type: "gone", id: mark.id } : { type: "goneByUrl", url: href },
+      );
+      if (res?.ok && res.data.id) {
+        setChip("✗ zakończone – oznaczone w Care", "err", "Ogłoszenie przeniesione do archiwum (status: zniknęło)");
+      } else {
+        setChip("Ogłoszenie zakończone", "muted");
+      }
+      return; // zakończonych ogłoszeń nie dodajemy do Care
+    }
+    if (mark) {
+      const res = await chrome.runtime.sendMessage({ type: "alive", id: mark.id });
+      setChip(res?.ok ? "✓ aktualne – potwierdzone w Care" : "Care: błąd", res?.ok ? "v-buy" : "err", res?.error);
+    }
+    autoImport(href);
+  }
+
+  /** Sprawdzane ogłoszenie przekierowało na listę / stronę główną – serwis już go nie pokazuje. */
+  async function reportRedirected(mark) {
+    if (!host.isConnected) document.documentElement.appendChild(host);
+    fab.hidden = true;
+    const res = await chrome.runtime.sendMessage({ type: "gone", id: mark.id });
+    setChip(
+      res?.ok ? "✗ ogłoszenie zniknęło (przekierowanie) – oznaczone w Care" : "Care: błąd",
+      "err",
+      res?.ok ? "Jeśli to pomyłka: w Care zmień status z powrotem na „aktywne”." : res?.error,
+    );
+    if (mark.batch) openCheckBatch(mark.id);
   }
 
   // Serwisy to aplikacje SPA – URL zmienia się bez przeładowania, więc przycisk pokazujemy tylko na stronie oferty.
@@ -472,9 +587,10 @@
     chip.hidden = true;
     if (isOffer) {
       showQueueBar();
-      autoImport(location.href.replace(/#care-queue(-d)?(-b)?$/, ""));
+      checkThenImport(location.href);
     } else {
       queueBar.hidden = true;
+      if (checkMark()) reportRedirected(checkMark());
       watchResults(location.href);
     }
   };

@@ -36,6 +36,8 @@ class Listing(Base):
     # active | bought (kupione – zostają jako dawcy) | archived (ukryte) | gone (znikło ze źródła)
     status: Mapped[str] = mapped_column(String(16), default="active")
     favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # device = cały komputer (wyceniany), part = ogłoszenie części (tylko wyszukiwarka części / dawcy)
+    kind: Mapped[str] = mapped_column(String(8), default="device", server_default="device")
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # ostatnie otwarcie w UI
     needs_processing: Mapped[bool] = mapped_column(Boolean, default=True)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -226,6 +228,29 @@ class PendingListing(Base):
     location: Mapped[str | None] = mapped_column(String(255))
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     damaged: Mapped[bool] = mapped_column(Boolean, default=False)  # tytuł wskazuje na usterkę
+    kind: Mapped[str] = mapped_column(String(8), default="device", server_default="device")  # device | part
+    deal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # sprawny poniżej rynku
+    deal_margin: Mapped[float | None]  # szacowany zysk z odsprzedaży
+    origin: Mapped[str] = mapped_column(String(16), default="results", server_default="results")  # results | email
+    # kind: device | part | other (other = odpadłoby w filtrach – akcesorium, nie-MacBook, skup…; powód poniżej)
+    excluded_reason: Mapped[str | None] = mapped_column(String(120))
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # otwarte i sprawdzone w rozszerzeniu
     dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProcessedEmail(Base):
+    """Przetworzony mail z powiadomieniem – żeby nie analizować go drugi raz."""
+
+    __tablename__ = "processed_emails"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(String(255), unique=True)
+    sender: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(500))
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    offers: Mapped[int] = mapped_column(default=0)
+    new: Mapped[int] = mapped_column(default=0)
+    deals: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

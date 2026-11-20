@@ -200,3 +200,91 @@ def test_llm_lock_ignored_without_mention():
     assert out.icloud_lock == "unknown" and out.mdm_lock == "unknown"
     out = merge(ExtractedDevice(), llm, text + " iCloud wylogowany.")
     assert out.icloud_lock == "no"
+
+
+def test_excluded_titles():
+    from app.extraction.rules import excluded_title
+
+    assert excluded_title("Etui Mosiso do Macbook Air 13 A2337") == "akcesorium (etui)"
+    assert excluded_title("Twarde etui obudowa MacBook Pro 16") == "akcesorium (etui)"
+    assert excluded_title("Sklep! Apple MacBook Pro 16 M3 Pro | Na części") == "oferta sklepu"
+    assert excluded_title("MacBook Pro 13 - SKLEPOWY stan") == "oferta sklepu"
+    assert excluded_title("MacBook Air M1 zbity ekran") is None
+
+
+def test_parts_and_services_are_not_whole_macs():
+    from app.extraction.rules import excluded_title, is_part_listing, part_types
+
+    for t in [
+        "Płyta główna MacBook Pro 13 Early 2011 i5 2.3GHz (A1278) | 100% Sprawna",
+        "Uszkodzone skrzydło matrycy Macbook Air a2179 Rose Gold",
+        "Wyświetlacz 15 cali do MacBook Pro uszkodzony matryca komplet",
+        "Topcase z ekranem MacBook Air 13\" A1466 (2014) – kompletny",
+        "Oryginalny Apple SSD 256GB A1708 MacBook Pro 2016 2017",
+        "Bateria do macbook pro a1398",
+    ]:
+        assert is_part_listing(t) and excluded_title(t) is None, t
+    assert part_types("Topcase z ekranem MacBook Air 13\" A1466")[:2] == ["top_case", "display"]
+    assert part_types("Płyta główna MacBook Pro 15 Mid 2015 A1398")[0] == "logic_board"
+    # akcesoria, serwisy – odrzucane
+    for t in [
+        "Ładowarka Zasilacz do APPLE MacBook 85W 20V",
+        "Adapter 12w1 HUB USB-C 2xHDMI VGA RJ45 Macbook PRO Air",
+        "Serwis Apple MacBook Katowice Naprawa MacBook Air Pro M1",
+        "Naprawa laptopów i komputerów Dell HP Lenovo Asus MacBook",
+    ]:
+        assert excluded_title(t), t
+    for t in [
+        "MacBook Pro 13 2017 A1708 i5 / 8GB / Uszkodzona matryca / Bez SSD + Ładowarka i Hub",
+        "Apple MacBook Air 13\" (Mid 2012) | i5 | 4GB RAM | 128GB SSD zalecany serwis",
+        "Uszkodzony MacBook Pro 15\" | i7 6-rdzeni | 16GB RAM | 512GB SSD | Radeon | BOX",
+        "8 sztuk Apple MacBook Pro uszkodzone na części",
+        "Macbook Air 13 A1932 NA CZĘŚCI",
+        "Laptop Apple MacBook Pro 13 uszkodzony",
+    ]:
+        assert not is_part_listing(t) and excluded_title(t) is None, t
+
+
+def test_parts_query_parsing():
+    from app.parts_search import parse_query
+
+    assert parse_query("A1989 ekran") == ("mbp_13_2018_2019", "A1989", "display")
+    assert parse_query("macbook air m1 płyta główna")[0::2] == ("mba_13_m1", "logic_board")
+    assert parse_query("A1466 bateria")[2] == "battery"
+
+
+def test_mixed_parts_only_when_primary():
+    from app.extraction.rules import part_types
+
+    assert "mixed" not in part_types("Skrzydło matrycy MacBook Air A2337 - częściowo uszkodzone")
+    assert part_types("Płyta główna Apple MacBook Pro a1706 - uszkodzona, na części")[0] == "logic_board"
+    assert part_types("Części MacBook A1181 oraz A1151")[0] == "mixed"
+
+
+def test_only_macbooks_and_their_parts():
+    from app.extraction.rules import excluded_title
+
+    rejected = [
+        "MacBook Pro zasilacz 85W oryginalny",
+        "Ładowarka MagSafe 2 60W do MacBook Air",
+        "Kabel USB-C MacBook Air długi oryginalny",
+        "Pudełko MacBook Air M2",
+        "Oryginalne pudełko / opakowanie Apple MacBook Air 13\" (M2)",
+        "Satechi Slim W3 Przewodowa Klawiatura z podświetleniem do MacBook",
+        "Stojak aluminiowy pod MacBook",
+        "Etui MacBook Pro 16",
+        "iMac 27 2017 uszkodzony",
+        "Mac mini M1 nie włącza się",
+    ]
+    for t in rejected:
+        assert excluded_title(t), t
+    accepted = [
+        "MacBook Air M1 8GB 256GB + ładowarka i pudełko",
+        "MacBook Pro 13 2017 uszkodzona matryca, w zestawie zasilacz",
+        "Matryca A1932",
+        "Klawiatura do MacBook Pro 13” A1706 PL NOWA",
+        "Bateria do macbook pro a1398",
+        "Macbook air a 2337",
+    ]
+    for t in accepted:
+        assert excluded_title(t) is None, t

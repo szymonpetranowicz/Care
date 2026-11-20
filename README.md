@@ -82,6 +82,11 @@ widoczne kafelki (tytuł, cena, miniatura, link – także dociągane przy przew
 jeszcze w Care, do kolejki „Nowe w wynikach” (`/pending`). Skup i inne marki są pomijane. Otwarcie ogłoszenia
 z kolejki dodaje je do Care i usuwa z kolejki.
 
+**Aktualność ogłoszeń:** otwarte zakończone ogłoszenie (komunikat „nie jest już dostępne”, „oferta zakończona”…)
+rozszerzenie oznacza w Care jako „zniknęło” (archiwum). Ogłoszenia widoczne na listach wyników są potwierdzane
+jako aktualne. Przycisk „Sprawdź aktualność” w aplikacji otwiera 10 najdawniej potwierdzonych ogłoszeń
+(`#care-check-<id>`), a rozszerzenie w każdej karcie samo stwierdza, czy ogłoszenie istnieje.
+
 Jeśli opis nie wczyta się automatycznie: zaznacz go myszką na stronie i kliknij przycisk ponownie.
 
 Zdjęcia: rozszerzenie pobiera je w przeglądarce i wysyła plikami do Care (wolumen `photos`, deduplikacja
@@ -140,6 +145,18 @@ backend/app/
 5. Model ML na danych z `outcomes` (gdy będzie ~100+ rekordów)
 6. Asystent naprawy (RAG na pgvector)
 7. Kolejne źródła (Allegro, Vinted, Aukro, eBay), zdjęcia w S3/MinIO
+
+## Powiadomienia mailowe (OLX / Allegro)
+
+Kontener `mail` co 15 min czyta skrzynkę przez IMAP (**tylko odczyt** – maile nie są oznaczane, nic nie jest
+wysyłane ani usuwane), wyłącznie wiadomości od nadawców z `IMAP_SENDERS`. Z maili z obserwowanych wyszukiwań
+wyciąga linki, tytuły i ceny ofert i przepuszcza je przez te same filtry co listy wyników:
+uszkodzone → kolejka „Nowe”, sprawne → ceny rynkowe, sprawne wyraźnie poniżej rynku → **okazje**, części →
+wyszukiwarka części. Konfiguracja w `.env` (`IMAP_ENABLED`, `IMAP_USER`, `IMAP_PASSWORD` – w Gmailu hasło
+aplikacji). Test bez IMAP: w zakładce „Nowe” → „Poczta” → „Wgraj mail (.eml)”.
+
+**Okazje**: sprawny egzemplarz (model pewny z tytułu), dla którego realna cena sprzedaży (rynek albo katalog,
+z korektą za RAM/dysk) minus cena minus wysyłka ≥ `MIN_PROFIT_PLN`.
 
 ## Zużycie pamięci
 

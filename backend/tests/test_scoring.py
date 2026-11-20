@@ -77,3 +77,21 @@ def test_family_and_year_give_range_over_matching_models():
     assert (r.resale_min, r.resale_max) == (900, 2900)
     assert any("Model niepewny" in x for x in r.reasons)
     assert r.expected_profit_min is not None
+
+
+
+def test_working_mac_is_resale_not_unknown_fault():
+    dev = ExtractedDevice(model_key="mba_13_m1", family="macbook_air", icloud_lock="no", powers_on="yes")
+    r = assess(dev, 1000, S)
+    assert r.difficulty == "low" and r.success_probability == 1.0
+    assert "fault_description" not in r.missing_fields
+    assert any("Sprawny egzemplarz" in x for x in r.reasons)
+    assert r.verdict in ("buy", "maybe")
+
+
+def test_sprawny_word_means_powers_on():
+    from app.extraction.rules import extract_with_rules
+
+    assert extract_with_rules("MacBook Air M1 w pełni sprawny", "").powers_on == "yes"
+    assert extract_with_rules("MacBook Air M1 niesprawny", "").powers_on != "yes"
+    assert extract_with_rules("MacBook Air M1", "laptop nie jest sprawny").powers_on != "yes"

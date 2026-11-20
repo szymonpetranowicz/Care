@@ -72,6 +72,19 @@ services:
       - "${WEB_BIND:-0.0.0.0}:8080:80"   # UI w sieci lokalnej
     restart: unless-stopped
 
+  # Powiadomienia mailowe z OLX / Allegro (IMAP, tylko odczyt). Bez IMAP_ENABLED=true tylko czeka.
+  mail:
+    build: ./backend
+    command: ["python", "-m", "app.mail_worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-care}:${POSTGRES_PASSWORD:-care}@db:5432/${POSTGRES_DB:-care}
+    mem_limit: 256m
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
   # Cykliczny scraper – domyślnie wyłączony. Włączenie: docker compose --profile scraper up -d
   worker:
     build: ./backend

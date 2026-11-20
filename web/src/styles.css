@@ -211,6 +211,7 @@ label.check input { width: auto; margin: 0; }
 
 .banner { padding: 0.6rem 1rem; border-radius: 8px; margin: 0.75rem 0; }
 .banner.error { background: color-mix(in srgb, var(--neg) 15%, transparent); color: var(--neg); }
+.banner.info { background: var(--v-ask); color: var(--v-ask-t); }
 
 .empty { display: grid; place-items: center; height: 100%; color: var(--muted); }
 
@@ -438,3 +439,27 @@ a.button {
 }
 a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 a.button.disabled { opacity: 0.55; pointer-events: none; }
+
+/* --- aktualność --- */
+.check-bar { padding: 0 0.75rem 0.5rem; }
+.check-bar .button { font-size: 0.85rem; padding: 0.3rem 0.7rem; }
+
+/* --- szukam części --- */
+.parts-search { margin: 1rem; }
+.parts-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.parts-form .search { flex: 1 1 220px; margin: 0; }
+.parts-form select { width: auto; max-width: 100%; margin: 0; }
+.hit-group { margin-top: 0.9rem; }
+.hit-group h4, .donors h4.sub { margin: 0 0 0.4rem; font-size: 0.9rem; }
+.hits { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
+.hit { display: flex; gap: 0.6rem; align-items: flex-start; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+.hit-body { flex: 1; min-width: 0; display: grid; gap: 0.15rem; }
+.hit .row-title { text-align: left; overflow-wrap: anywhere; }
+
+/* --- poczta, okazje --- */
+.mail-panel { margin: 0 0.75rem 0.6rem; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; }
+.mail-panel summary { cursor: pointer; }
+.mail-panel .actions { margin-top: 0.4rem; }
+.mail-recent { list-style: none; padding: 0; margin: 0.4rem 0 0; display: grid; gap: 0.2rem; }
+.pending-bar select { width: auto; margin: 0; }
+.pending-note { margin: 0 0.75rem 0.5rem; }

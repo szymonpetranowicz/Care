@@ -6,7 +6,9 @@ import { DonorPanel } from "./components/DonorPanel";
 import { FilterPanel } from "./components/FilterPanel";
 import { ListingList } from "./components/ListingList";
 import { PendingList } from "./components/PendingList";
+import { CheckFreshness } from "./components/CheckFreshness";
 import { ReferencePrices } from "./components/ReferencePrices";
+import { PartsSearch } from "./components/PartsSearch";
 import { applyFilters, type Filters, loadFilters, saveFilters } from "./filters";
 import { VERDICT } from "./labels";
 import type { ListingSummary, Verdict } from "./types";
@@ -46,6 +48,7 @@ export function App() {
     else if (window.location.hash.startsWith("#/pending")) window.location.hash = "";
   };
   const [showRefs, setShowRefs] = useState(false);
+  const [showParts, setShowParts] = useState(false);
   const [filters, setFiltersState] = useState<Filters>(loadFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [version, setVersion] = useState(0);
@@ -153,6 +156,9 @@ export function App() {
           I'll take care <span className="muted">· naprawy Apple</span>
         </h1>
         <div className="topbar-actions">
+          <button className={showParts ? "active" : ""} onClick={() => setShowParts((v) => !v)}>
+            {showParts ? "Zamknij szukanie" : "Szukam części"}
+          </button>
           <button className={showRefs ? "active" : ""} onClick={() => setShowRefs((v) => !v)}>
             {showRefs ? "Zamknij ceny" : "Ceny rynkowe"}
           </button>
@@ -171,6 +177,8 @@ export function App() {
           }}
         />
       )}
+
+      {showParts && <PartsSearch onOpen={(id) => open(id)} />}
 
       {showRefs && <ReferencePrices />}
 
@@ -223,6 +231,7 @@ export function App() {
               </select>
             </label>
           </div>
+          {view === "active" && <CheckFreshness version={version} />}
           <ListingList
             items={visible}
             selected={selected}

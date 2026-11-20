@@ -15,6 +15,53 @@ function basicAuth(user, pass) {
   return "Basic " + btoa(String.fromCharCode(...bytes));
 }
 
+const closeBtn = document.getElementById("close-collected");
+const closeInfo = document.getElementById("close-info");
+
+async function refreshCollected() {
+  const res = await chrome.runtime.sendMessage({ type: "collectedCount" });
+  const n = res?.count ?? 0;
+  closeBtn.textContent = `Zamknij zebrane karty (${n})`;
+  closeBtn.disabled = n === 0;
+}
+refreshCollected();
+closeBtn.onclick = async () => {
+  closeBtn.disabled = true;
+  const res = await chrome.runtime.sendMessage({ type: "closeCollected" });
+  closeInfo.textContent = `Zamknięto ${res?.closed ?? 0} kart.`;
+  refreshCollected();
+};
+
+const promoteBtn = document.getElementById("promote-opened");
+const promoteInfo = document.getElementById("promote-info");
+chrome.runtime.sendMessage({ type: "openedCount" }).then((res) => {
+  const n = res?.count ?? 0;
+  promoteBtn.textContent = `Dodaj do Care otwarte wcześniej (${n})`;
+  promoteBtn.disabled = n === 0;
+});
+promoteBtn.onclick = async () => {
+  promoteBtn.disabled = true;
+  promoteInfo.textContent = "Dodaję…";
+  const res = await chrome.runtime.sendMessage({ type: "promoteOpened" });
+  if (!res?.ok) {
+    promoteInfo.textContent = res?.error || "Błąd";
+    promoteBtn.disabled = false;
+    return;
+  }
+  const d = res.data;
+  promoteInfo.textContent =
+    `Dodano ${d.added}. Już w Care: ${d.already}. Poza kolejką: ${d.not_in_queue}. Pominięte (akcesoria itp.): ${d.excluded}.`;
+};
+
+const uiMode = document.getElementById("ui-mode");
+const uiSide = document.getElementById("ui-side");
+chrome.storage.sync.get({ uiMode: "full", uiSide: "right" }).then((v) => {
+  uiMode.value = v.uiMode;
+  uiSide.value = v.uiSide;
+});
+uiMode.onchange = () => chrome.storage.sync.set({ uiMode: uiMode.value });
+uiSide.onchange = () => chrome.storage.sync.set({ uiSide: uiSide.value });
+
 const autoInput = document.getElementById("auto");
 
 chrome.storage.sync.get({ apiUrl: DEFAULT_API, autoImport: false }).then(({ apiUrl, autoImport }) => {
@@ -29,6 +76,15 @@ chrome.storage.sync.get({ collectResults: true }).then(({ collectResults }) => {
 collectInput.onchange = async () => {
   await chrome.storage.sync.set({ collectResults: collectInput.checked });
   show(collectInput.checked ? "Zbieranie z wyników włączone ✓" : "Zbieranie z wyników wyłączone", true);
+};
+
+const autoCloseInput = document.getElementById("autoclose");
+chrome.storage.sync.get({ autoClose: false }).then(({ autoClose }) => {
+  autoCloseInput.checked = autoClose;
+});
+autoCloseInput.onchange = async () => {
+  await chrome.storage.sync.set({ autoClose: autoCloseInput.checked });
+  show(autoCloseInput.checked ? "Automatyczne zamykanie włączone ✓" : "Automatyczne zamykanie wyłączone", true);
 };
 
 // Przełącznik działa od razu, bez klikania "Zapisz"

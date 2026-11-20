@@ -5,7 +5,7 @@
  * Serwisy zmieniają układ stron, więc wynik zawsze trafia do edytowalnego panelu przed wysłaniem.
  */
 
-/* exported careExtract, careDetectSource, careParsePostedAt */
+/* exported careExtract, careDetectSource, careParsePostedAt, careIsEndedOffer */
 
 const OFFER_PATTERNS = {
   olx: /^https:\/\/www\.olx\.pl\/d\/oferta\//,
@@ -176,4 +176,22 @@ function careExtract() {
     seller_name: null,
     params: {},
   };
+}
+
+/*
+ * Zakończone / usunięte ogłoszenie. Serwisy pokazują wtedy komunikat zamiast oferty. Szukamy tylko na początku
+ * głównej treści, żeby nie złapać np. "oferta zakończona" z sekcji polecanych.
+ */
+const ENDED_PATTERNS = [
+  /to ogłoszenie (nie jest już dostępne|jest (już )?nieaktywne|zostało zakończone|wygasło)/i,
+  /ogłoszenie (jest )?(nieaktywne|zakończone|wygasło|zostało (usunięte|zakończone))/i,
+  /ta oferta (została zakończona|jest nieaktywna|nie jest już dostępna)/i,
+  /\b(sprzedaż|oferta) zakończona\b|\boferta nieaktywna\b/i,
+  /nie znaleźliśmy (tego ogłoszenia|tej oferty|strony)|strona(, której szukasz,)? nie istnieje/i,
+];
+
+function careIsEndedOffer() {
+  const main = document.querySelector("main") || document.body;
+  const text = (main?.innerText || "").slice(0, 4000);
+  return ENDED_PATTERNS.some((rx) => rx.test(text));
 }
